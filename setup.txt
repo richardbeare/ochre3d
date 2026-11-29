@@ -1,0 +1,7 @@
+
+
+from mattpocock /skills install on you
+
+npx skills@latest add mattpocock/skills
+
+/setup-mattpocock-skills
