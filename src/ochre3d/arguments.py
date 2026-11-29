@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from ochre3d.errors import OchreError
 
 HELP = """\
-usage: ochre3d BASE [--window LOW HIGH] [--label PATH [--opacity A]]... -o OUTPUT
+usage: ochre3d BASE [--window LOW HIGH] [--label PATH [--cmap FILE] [--opacity A]]...
+               -o OUTPUT
 
 Composite 3D images into an 8-bit RGB colour volume viewable in ITK-SNAP.
 
@@ -29,9 +30,15 @@ base image:
 overlays (each must be a 3D image on the base image's grid):
   --label PATH      add a label overlay: a segmentation or binary mask with whole-number
                     values. Label 0 is transparent; other labels take ITK-SNAP's default
-                    label colours.
+                    label colours unless --cmap is given.
 
 overlay options (apply to the overlay just before them, at most once each):
+  --cmap FILE       the overlay's colour map. For a label overlay: an ITK-SNAP label
+                    description file (as saved by ITK-SNAP's label editor). Only each
+                    line's index and R, G, B are used; --opacity replaces the file's
+                    alpha, and its visibility columns are ignored. Labels the file
+                    doesn't list are transparent, with a warning naming them; label 0 is
+                    always transparent.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
 
 output:
@@ -49,6 +56,7 @@ class UsageError(OchreError):
 class LabelOverlay:
     path: str
     opacity: float = 1.0
+    colour_map: str | None = None
 
 
 @dataclass(frozen=True)
@@ -91,12 +99,13 @@ def parse(argv: list[str]) -> Run | Help:
         elif token == "--label":
             overlays.append(_OverlayInProgress(_values(tokens, token, 1)[0]))
         elif token == "--opacity":
-            if not overlays:
-                raise UsageError("--opacity must follow the overlay it applies to")
+            overlay = _current_overlay(overlays, token)
             opacity = _number(_values(tokens, token, 1)[0], token)
             if not 0 <= opacity <= 1:
                 raise UsageError(f"--opacity must be from 0 to 1, got {opacity:g}")
-            overlays[-1].set(token, "opacity", opacity)
+            overlay.set(token, "opacity", opacity)
+        elif token == "--cmap":
+            _current_overlay(overlays, token).set(token, "colour_map", _values(tokens, token, 1)[0])
         elif _looks_like_option(token):
             raise UsageError(f"unknown option {token}")
         elif base is None:
@@ -127,6 +136,13 @@ class _OverlayInProgress:
         if field in self.options:
             raise UsageError(f"{option} given more than once for overlay {self.path}")
         self.options[field] = value
+
+
+def _current_overlay(overlays: list[_OverlayInProgress], option: str) -> _OverlayInProgress:
+    """The overlay an overlay option applies to: the most recent one."""
+    if not overlays:
+        raise UsageError(f"{option} must follow the overlay it applies to")
+    return overlays[-1]
 
 
 def _values(tokens, option: str, count: int) -> list[str]:

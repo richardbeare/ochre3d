@@ -5,7 +5,7 @@ import sys
 import SimpleITK as sitk
 
 from ochre3d.arguments import Help, LabelOverlay, parse
-from ochre3d.colour_maps import default_label_colours
+from ochre3d.colour_maps import label_colours
 from ochre3d.errors import OchreError
 from ochre3d.images import (
     check_same_grid,
@@ -41,7 +41,18 @@ def _load_overlay(overlay: LabelOverlay, base: sitk.Image) -> OverlayColours:
     image = read_scalar_volume(overlay.path, role)
     check_same_grid(image, base, overlay.path, role)
     labels = label_values(image, overlay.path, role)
-    return default_label_colours(labels, overlay.opacity)
+    colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map)
+    if missing:
+        listed = ", ".join(str(v) for v in missing)
+        _warn(
+            f"{role} {overlay.path} has labels missing from colour map {overlay.colour_map}, "
+            f"drawn transparent: {listed}"
+        )
+    return colours
+
+
+def _warn(message: str) -> None:
+    print(f"ochre3d: warning: {message}", file=sys.stderr)
 
 
 def _fail(message: str) -> int:

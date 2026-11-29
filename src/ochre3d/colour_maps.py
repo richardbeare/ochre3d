@@ -1,8 +1,22 @@
 """Colour maps: turn an overlay's voxel values into colour and opacity."""
 
+import re
+from pathlib import Path
+
 import numpy as np
 
+from ochre3d.errors import OchreError
 from ochre3d.render import OverlayColours
+
+RGB = tuple[int, int, int]
+
+# A data line of an ITK-SNAP label description file:
+# index, R, G, B (0-255), alpha, visibility, mesh visibility, "quoted name". Like ITK-SNAP's
+# own reader (ColorLabelTable::LoadFromFile), the name's closing quote is optional.
+_LABEL_LINE = re.compile(
+    r"^\s*(?P<index>\d+)\s+(?P<r>\d+)\s+(?P<g>\d+)\s+(?P<b>\d+)"
+    r"\s+[-+.\deE]+\s+\d+\s+\d+\s+\".*$"
+)
 
 # ITK-SNAP's default label colours, in order. Label value i (i > 0) takes entry (i - 1) % 130;
 # label 0 is the clear label and is never drawn.
@@ -144,8 +158,66 @@ ITKSNAP_LABEL_COLOURS = (
 
 def default_label_colours(labels: np.ndarray, opacity: float) -> OverlayColours:
     """Colour a label image with ITK-SNAP's default label colours; label 0 is transparent."""
-    table = np.array(ITKSNAP_LABEL_COLOURS, dtype=np.float64) / 255
+    rgb_by_entry = np.array(ITKSNAP_LABEL_COLOURS, dtype=np.float64) / 255
     values = labels.astype(np.int64)
-    colours = table[(values - 1) % len(table)]
+    colours = rgb_by_entry[(values - 1) % len(rgb_by_entry)]
     alpha = np.where(values != 0, opacity, 0.0)
     return OverlayColours(colours=colours, alpha=alpha)
+
+
+def read_label_description_file(path: str) -> dict[int, RGB]:
+    """Read an ITK-SNAP label description file into a map from label value to R, G, B."""
+    try:
+        # Latin-1 decodes any bytes: ITK-SNAP writes names in whatever encoding the system
+        # used, and names aren't used here.
+        lines = Path(path).read_text(encoding="latin-1").splitlines()
+    except FileNotFoundError:
+        raise OchreError(f"label colour map {path} does not exist") from None
+    except OSError as error:
+        raise OchreError(f"label colour map {path} cannot be read: {error.strerror}") from None
+    colours: dict[int, RGB] = {}
+    for number, line in enumerate(lines, start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = _LABEL_LINE.match(line)
+        rgb = (int(match["r"]), int(match["g"]), int(match["b"])) if match else None
+        if rgb is None or max(rgb) > 255:
+            raise OchreError(
+                f"label colour map {path} line {number} is not an ITK-SNAP label description: "
+                'expected index, R, G, B (0-255), alpha, visibility, mesh visibility, "name"'
+            )
+        colours[int(match["index"])] = rgb
+    return colours
+
+
+def user_label_colours(
+    labels: np.ndarray, opacity: float, colour_map: dict[int, RGB]
+) -> tuple[OverlayColours, list[int]]:
+    """Colour a label image from a user colour map.
+
+    Label 0 and labels the map doesn't list are transparent. Also returns the non-zero label
+    values present in the image but missing from the map.
+    """
+    values, positions = np.unique(labels, return_inverse=True)
+    present = [int(v) for v in values]
+    missing = [v for v in present if v != 0 and v not in colour_map]
+    rgb_by_value = np.array([colour_map.get(v, (0, 0, 0)) for v in present], dtype=np.float64)
+    rgb_by_value /= 255
+    drawn = np.array([v != 0 and v in colour_map for v in present])
+    positions = positions.reshape(labels.shape)
+    alpha = np.where(drawn[positions], opacity, 0.0)
+    return OverlayColours(colours=rgb_by_value[positions], alpha=alpha), missing
+
+
+def label_colours(
+    labels: np.ndarray, opacity: float, colour_map: str | None
+) -> tuple[OverlayColours, list[int]]:
+    """Colour a label overlay with ITK-SNAP's default label colours, or with the ITK-SNAP
+    label description file colour_map when given.
+
+    Also returns the non-zero label values present but missing from that file (drawn
+    transparent); always empty for the default colours.
+    """
+    if colour_map is None:
+        return default_label_colours(labels, opacity), []
+    return user_label_colours(labels, opacity, read_label_description_file(colour_map))

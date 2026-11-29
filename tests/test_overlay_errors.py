@@ -155,3 +155,43 @@ def test_option_missing_its_value_does_not_swallow_the_next_option(base, out, ca
     argv = [base, "--label", "x.nii.gz", "-o", str(out)]
     argv[argv.index(option) + 1] = "--opacity"
     assert_fails(capsys, [*argv, "0.5"], out, f"{option} needs")
+
+
+def test_missing_label_colour_map_is_rejected_naming_it(tmp_path, base, seg, out, capsys):
+    missing = str(tmp_path / "missing.txt")
+    assert_fails(capsys, [base, "--label", seg, "--cmap", missing, "-o", str(out)], out, missing)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("    1   255    0\n", id="too-few-columns"),
+        pytest.param('    1   red    0    0        1  1  1    "x"\n', id="not-a-number"),
+        pytest.param('    1   256    0    0        1  1  1    "x"\n', id="colour-above-255"),
+        pytest.param("    1   255    0    0        1  1  1    no-quotes\n", id="unquoted-name"),
+    ],
+)
+def test_unparseable_label_colour_map_line_is_rejected_naming_the_file(
+    tmp_path, base, seg, out, capsys, line
+):
+    cmap = tmp_path / "labels.txt"
+    cmap.write_text("# comment\n" + line)
+    argv = [base, "--label", seg, "--cmap", str(cmap), "-o", str(out)]
+    assert_fails(capsys, argv, out, str(cmap), "line 2")
+
+
+def test_cmap_before_any_overlay_is_an_error(base, seg, out, capsys):
+    argv = [base, "--cmap", "labels.txt", "--label", seg, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--cmap")
+
+
+def test_cmap_twice_for_one_overlay_is_an_error(base, seg, out, capsys):
+    argv = [base, "--label", seg, "--cmap", "a.txt", "--cmap", "b.txt", "-o", str(out)]
+    assert_fails(capsys, argv, out, "--cmap", "more than once")
+
+
+def test_help_describes_cmap_for_label_overlays(capsys):
+    assert main(["--help"]) == 0
+    text = capsys.readouterr().out
+    assert "--cmap FILE" in text
+    assert "ITK-SNAP label" in text
