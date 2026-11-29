@@ -6,16 +6,20 @@
 
 **Status:** ready-for-agent
 
-- [ ] `ochre3d` is installed as a console script from the package and runs via `uv run ochre3d`
-- [ ] With no `--window`, the window is the base image's min to max; a base image with min equal to max is drawn black
-- [ ] `--window LOW HIGH` sets the window; values below LOW are black, above HIGH are white, linear in between
-- [ ] Output is a three-component unsigned 8-bit vector image with channels `round(g × 255)`, and the base image's size, spacing, origin and direction
-- [ ] Output format follows the `-o` file extension (NIfTI tested; any SimpleITK-writable format allowed)
-- [ ] Inputs in any SimpleITK-readable format are accepted
-- [ ] Error when `-o` is missing
-- [ ] Error naming the file when the base image doesn't exist or can't be read
-- [ ] Error naming the file when the base image isn't a single-component 3D image
-- [ ] Error when the window's LOW isn't below HIGH
-- [ ] Errors are one line on standard error, non-zero exit status, no traceback; no output file is written on error
-- [ ] `ochre3d --help` describes the base image, `--window` and `-o`
-- [ ] Tests run with `uv run pytest`; `uv run ruff check .` and `uv run ruff format --check .` pass
+- [x] `ochre3d` is installed as a console script from the package and runs via `uv run ochre3d`
+- [x] With no `--window`, the window is the base image's min to max; a base image with min equal to max is drawn black
+- [x] `--window LOW HIGH` sets the window; values below LOW are black, above HIGH are white, linear in between
+- [x] Output is a three-component unsigned 8-bit vector image with channels `round(g × 255)`, and the base image's size, spacing, origin and direction
+- [x] Output format follows the `-o` file extension (NIfTI tested; any SimpleITK-writable format allowed)
+- [x] Inputs in any SimpleITK-readable format are accepted
+- [x] Error when `-o` is missing
+- [x] Error naming the file when the base image doesn't exist or can't be read
+- [x] Error naming the file when the base image isn't a single-component 3D image
+- [x] Error when the window's LOW isn't below HIGH
+- [x] Errors are one line on standard error, non-zero exit status, no traceback; no output file is written on error
+- [x] `ochre3d --help` describes the base image, `--window` and `-o`
+- [x] Tests run with `uv run pytest`; `uv run ruff check .` and `uv run ruff format --check .` pass
+
+## Comments
+
+- Implemented. Beyond the checklist: NaN base voxels are drawn black and ignored by the default window; unknown options, a second positional argument and a repeated `-o`/`--window` are errors. Note the NIfTI writer stores NaN as 0, so the NaN test uses MetaImage.
