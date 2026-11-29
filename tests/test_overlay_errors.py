@@ -1,0 +1,157 @@
+"""Overlay errors: bad overlay images, grid mismatches and misplaced or repeated options."""
+
+import numpy as np
+import pytest
+import SimpleITK as sitk
+
+from conftest import voxels
+from ochre3d.cli import main
+
+
+@pytest.fixture
+def base(image_file):
+    return image_file("base.nii.gz", voxels([0, 100, 200, 0, 0, 0, 0, 0]))
+
+
+@pytest.fixture
+def seg(image_file):
+    return image_file("seg.nii.gz", voxels([1, 0, 0, 0, 0, 0, 0, 0], dtype=np.uint8))
+
+
+@pytest.fixture
+def out(tmp_path):
+    return tmp_path / "out.nii.gz"
+
+
+def assert_fails(capsys, argv, out, *expected_fragments):
+    status = main(argv)
+    stderr = capsys.readouterr().err
+    assert status != 0
+    assert len(stderr.strip().splitlines()) == 1, stderr
+    assert stderr.startswith("ochre3d: error: ")
+    for fragment in expected_fragments:
+        assert fragment in stderr
+    assert not out.exists()
+
+
+def test_label_image_with_fractional_values_is_rejected_naming_it(image_file, base, out, capsys):
+    seg = image_file("seg.nii.gz", voxels([1, 0.5, 0, 0, 0, 0, 0, 0]))
+    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg, "whole-number")
+
+
+def test_label_image_with_nan_is_rejected_naming_it(image_file, base, out, capsys):
+    seg = image_file("seg.mha", voxels([1, np.nan, 0, 0, 0, 0, 0, 0]))
+    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg, "whole-number")
+
+
+@pytest.mark.parametrize(
+    "grid, property_name",
+    [
+        ({"shape": (2, 2, 3)}, "size"),
+        ({"spacing": (1.0, 1.0, 1.1)}, "spacing"),
+        ({"origin": (0.0, 0.5, 0.0)}, "origin"),
+        ({"direction": (-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0)}, "direction"),
+    ],
+)
+def test_overlay_off_the_base_image_grid_is_rejected_naming_file_and_property(
+    image_file, base, out, capsys, grid, property_name
+):
+    shape = grid.pop("shape", (2, 2, 2))
+    seg = image_file("seg.nii.gz", np.zeros(shape, np.uint8), **grid)
+    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg, property_name)
+
+
+def test_overlay_grid_within_tolerance_is_accepted(image_file, base, out):
+    seg = image_file(
+        "seg.nii.gz",
+        voxels([1, 0, 0, 0, 0, 0, 0, 0], dtype=np.uint8),
+        spacing=(1.0, 1.0, 1.0000001),
+        origin=(0.0, 0.0000001, 0.0),
+    )
+    assert main([base, "--label", seg, "-o", str(out)]) == 0
+
+
+def test_missing_overlay_is_rejected_naming_it(tmp_path, base, out, capsys):
+    missing = str(tmp_path / "missing.nii.gz")
+    assert_fails(capsys, [base, "--label", missing, "-o", str(out)], out, missing)
+
+
+def test_unreadable_overlay_is_rejected_naming_it(tmp_path, base, out, capsys):
+    garbage = tmp_path / "garbage.nii.gz"
+    garbage.write_bytes(b"not an image")
+    assert_fails(capsys, [base, "--label", str(garbage), "-o", str(out)], out, str(garbage))
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        pytest.param(sitk.Image(2, 2, sitk.sitkUInt8), id="2D"),
+        pytest.param(sitk.Image([2, 2, 2], sitk.sitkVectorUInt8, 3), id="RGB"),
+    ],
+)
+def test_overlay_must_be_single_component_3d(tmp_path, base, out, capsys, image):
+    seg = str(tmp_path / "bad.nii.gz")
+    sitk.WriteImage(image, seg)
+    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg)
+
+
+def test_overlay_option_before_any_overlay_is_an_error(base, seg, out, capsys):
+    argv = [base, "--opacity", "0.5", "--label", seg, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--opacity")
+
+
+def test_window_after_an_overlay_is_an_error(base, seg, out, capsys):
+    argv = [base, "--label", seg, "--window", "0", "100", "-o", str(out)]
+    assert_fails(capsys, argv, out, "--window")
+
+
+def test_same_option_twice_for_one_overlay_is_an_error(base, seg, out, capsys):
+    argv = [base, "--label", seg, "--opacity", "0.5", "--opacity", "0.6", "-o", str(out)]
+    assert_fails(capsys, argv, out, "--opacity", "more than once")
+
+
+def test_same_option_on_different_overlays_is_fine(base, seg, out):
+    argv = [base, "--label", seg, "--opacity", "0.5", "--label", seg, "--opacity", "0.6"]
+    assert main([*argv, "-o", str(out)]) == 0
+
+
+@pytest.mark.parametrize("opacity", ["-0.1", "1.5", "x"])
+def test_opacity_must_be_a_number_from_0_to_1(base, seg, out, capsys, opacity):
+    argv = [base, "--label", seg, "--opacity", opacity, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--opacity")
+
+
+def test_label_without_a_path_is_an_error(base, out, capsys):
+    assert_fails(capsys, [base, "-o", str(out), "--label"], out, "--label")
+
+
+def test_help_describes_label_opacity_and_the_ordering_rule(capsys):
+    assert main(["--help"]) == 0
+    text = capsys.readouterr().out
+    assert "--label PATH" in text
+    assert "--opacity A" in text
+    assert "apply to the overlay just before them" in text
+    assert "before the first overlay" in text
+
+
+@pytest.mark.parametrize(
+    "values, dtype",
+    [
+        pytest.param([1, -1, 0, 0, 0, 0, 0, 0], np.int16, id="negative-int"),
+        pytest.param([1, -2.0, 0, 0, 0, 0, 0, 0], np.float32, id="negative-float"),
+        pytest.param([1, 1e20, 0, 0, 0, 0, 0, 0], np.float32, id="beyond-int64"),
+        pytest.param([1, 2**63, 0, 0, 0, 0, 0, 0], np.uint64, id="uint64-beyond-int64"),
+    ],
+)
+def test_label_values_must_be_non_negative_and_in_range(
+    image_file, base, out, capsys, values, dtype
+):
+    seg = image_file("seg.nrrd", voxels(values, dtype=dtype))
+    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg)
+
+
+@pytest.mark.parametrize("option", ["--label", "-o"])
+def test_option_missing_its_value_does_not_swallow_the_next_option(base, out, capsys, option):
+    argv = [base, "--label", "x.nii.gz", "-o", str(out)]
+    argv[argv.index(option) + 1] = "--opacity"
+    assert_fails(capsys, [*argv, "0.5"], out, f"{option} needs")

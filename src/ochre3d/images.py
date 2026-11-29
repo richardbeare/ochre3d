@@ -7,6 +7,9 @@ import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
 
+# Spacing, origin and direction within this (relative or absolute) tolerance count as equal.
+GRID_TOLERANCE = 1e-5
+
 
 def read_scalar_volume(path: str, role: str) -> sitk.Image:
     """Read a single-component 3D image, or fail naming the file and its role ("base image")."""
@@ -26,6 +29,40 @@ def read_scalar_volume(path: str, role: str) -> sitk.Image:
     return image
 
 
+def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -> None:
+    """Fail naming the file and property unless image lies on the base image's grid."""
+    if image.GetSize() != base.GetSize():
+        raise OchreError(
+            f"{role} {path} does not match the base image's size: "
+            f"{image.GetSize()} versus {base.GetSize()}"
+        )
+    for name, get in (
+        ("spacing", sitk.Image.GetSpacing),
+        ("origin", sitk.Image.GetOrigin),
+        ("direction", sitk.Image.GetDirection),
+    ):
+        if not np.allclose(get(image), get(base), rtol=GRID_TOLERANCE, atol=GRID_TOLERANCE):
+            raise OchreError(
+                f"{role} {path} does not match the base image's {name}: "
+                f"{_for_message(get(image))} versus {_for_message(get(base))}"
+            )
+
+
+def label_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
+    """The image's voxels as int64 labels, failing naming the file unless every voxel is a
+    whole number from 0 up to the int64 maximum."""
+    values = sitk.GetArrayViewFromImage(image)
+    if not np.issubdtype(values.dtype, np.integer):
+        if not np.all(np.isfinite(values) & (values == np.round(values))):
+            raise OchreError(f"{role} {path} must hold whole-number label values only")
+    if values.size and values.min() < 0:
+        raise OchreError(f"{role} {path} has negative label values; labels must be 0 or more")
+    # 2**63 itself is exactly representable as a float, so >= also catches float images.
+    if values.size and values.max() >= 2**63:
+        raise OchreError(f"{role} {path} has label values too large to use (2**63 or more)")
+    return values.astype(np.int64)
+
+
 def write_colour_volume(rgb: np.ndarray, grid: sitk.Image, path: str) -> None:
     """Write an RGB array (z, y, x, 3) as a vector image on grid's spacing, origin and direction."""
     # Checked here because some SimpleITK writers print their own error for a missing directory.
@@ -39,3 +76,7 @@ def write_colour_volume(rgb: np.ndarray, grid: sitk.Image, path: str) -> None:
     except RuntimeError:
         Path(path).unlink(missing_ok=True)
         raise OchreError(f"cannot write colour volume {path}") from None
+
+
+def _for_message(values: tuple[float, ...]) -> tuple[float, ...]:
+    return tuple(round(v, 6) for v in values)

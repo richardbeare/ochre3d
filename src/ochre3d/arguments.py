@@ -10,19 +10,31 @@ from dataclasses import dataclass
 from ochre3d.errors import OchreError
 
 HELP = """\
-usage: ochre3d BASE [--window LOW HIGH] -o OUTPUT
+usage: ochre3d BASE [--window LOW HIGH] [--label PATH [--opacity A]]... -o OUTPUT
 
 Composite 3D images into an 8-bit RGB colour volume viewable in ITK-SNAP.
 
-positional arguments:
-  BASE              base image: the intensity image (e.g. MRI, CT) drawn as opaque
-                    greyscale; the colour volume shares its grid. Any format SimpleITK
-                    reads.
+The base image is drawn as opaque greyscale. Each overlay is then composited on top
+(Duff-Porter Over) in the order given, later overlays on top. Overlay options such as
+--opacity apply to the overlay just before them. --window belongs to the base image and
+must come before the first overlay. -o may appear anywhere.
 
-options:
+base image:
+  BASE              the intensity image (e.g. MRI, CT) drawn as opaque greyscale; the
+                    colour volume shares its grid. Any format SimpleITK reads.
   --window LOW HIGH intensity window for the base image: values at or below LOW are
                     black, at or above HIGH are white, linear in between. LOW must be
                     below HIGH. Default: the base image's minimum to maximum.
+
+overlays (each must be a 3D image on the base image's grid):
+  --label PATH      add a label overlay: a segmentation or binary mask with whole-number
+                    values. Label 0 is transparent; other labels take ITK-SNAP's default
+                    label colours.
+
+overlay options (apply to the overlay just before them, at most once each):
+  --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
+
+output:
   -o OUTPUT         colour volume to write; the format follows the file extension
                     (e.g. .nii.gz). Required.
   -h, --help        show this help and exit
@@ -34,9 +46,16 @@ class UsageError(OchreError):
 
 
 @dataclass(frozen=True)
+class LabelOverlay:
+    path: str
+    opacity: float = 1.0
+
+
+@dataclass(frozen=True)
 class Run:
     base: str
     window: tuple[float, float] | None
+    overlays: tuple[LabelOverlay, ...]
     output: str
 
 
@@ -52,6 +71,7 @@ def parse(argv: list[str]) -> Run | Help:
     base: str | None = None
     window: tuple[float, float] | None = None
     output: str | None = None
+    overlays: list[_OverlayInProgress] = []
 
     tokens = iter(argv)
     for token in tokens:
@@ -60,13 +80,24 @@ def parse(argv: list[str]) -> Run | Help:
                 raise UsageError("-o given more than once")
             output = _values(tokens, token, 1)[0]
         elif token == "--window":
+            if overlays:
+                raise UsageError("--window applies to the base image: give it before any overlay")
             if window is not None:
                 raise UsageError("--window given more than once")
             low, high = (_number(value, token) for value in _values(tokens, token, 2))
             if not low < high:
                 raise UsageError(f"--window LOW must be below HIGH, got {low:g} and {high:g}")
             window = (low, high)
-        elif token.startswith("-") and len(token) > 1 and not _is_number(token):
+        elif token == "--label":
+            overlays.append(_OverlayInProgress(_values(tokens, token, 1)[0]))
+        elif token == "--opacity":
+            if not overlays:
+                raise UsageError("--opacity must follow the overlay it applies to")
+            opacity = _number(_values(tokens, token, 1)[0], token)
+            if not 0 <= opacity <= 1:
+                raise UsageError(f"--opacity must be from 0 to 1, got {opacity:g}")
+            overlays[-1].set(token, "opacity", opacity)
+        elif _looks_like_option(token):
             raise UsageError(f"unknown option {token}")
         elif base is None:
             base = token
@@ -77,12 +108,30 @@ def parse(argv: list[str]) -> Run | Help:
         raise UsageError("missing base image")
     if output is None:
         raise UsageError("missing output file: use -o OUTPUT")
-    return Run(base=base, window=window, output=output)
+    return Run(
+        base=base,
+        window=window,
+        overlays=tuple(LabelOverlay(o.path, **o.options) for o in overlays),
+        output=output,
+    )
+
+
+class _OverlayInProgress:
+    """An overlay whose options are still being read; each option may be given once."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.options: dict[str, object] = {}
+
+    def set(self, option: str, field: str, value: object) -> None:
+        if field in self.options:
+            raise UsageError(f"{option} given more than once for overlay {self.path}")
+        self.options[field] = value
 
 
 def _values(tokens, option: str, count: int) -> list[str]:
     values = [value for _, value in zip(range(count), tokens, strict=False)]
-    if len(values) < count:
+    if len(values) < count or any(_looks_like_option(value) for value in values):
         raise UsageError(f"{option} needs {count} value{'s' if count > 1 else ''}")
     return values
 
@@ -103,3 +152,7 @@ def _is_number(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _looks_like_option(text: str) -> bool:
+    return text.startswith("-") and len(text) > 1 and not _is_number(text)
