@@ -46,7 +46,12 @@ overlay options (apply to the overlay just before them, at most once each):
                     are ignored. Labels the file doesn't list are transparent, with a
                     warning naming them; label 0 is always transparent.
                     For an intensity overlay: any matplotlib colour map name, such as
-                    {suggested}. Default: hot.
+                    {suggested}; or, if CMAP names an existing file, a colour-stop
+                    file. Default: hot.
+                    A colour-stop file has one stop per line, "position R G B", every
+                    value from 0 to 1, positions strictly increasing from 0 to 1; colours are
+                    interpolated linearly between stops. Lines starting with # and blank
+                    lines are ignored.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
 
 output:

@@ -236,3 +236,43 @@ def test_help_describes_intensity_overlays_and_suggested_colour_maps(capsys):
     assert "matplotlib colour map name" in text
     for name in ("hot", "autumn", "winter", "cool", "viridis"):
         assert name in text
+
+
+@pytest.mark.parametrize(
+    "text, problem",
+    [
+        pytest.param("0 0 0 0\n0.5 1 1 1\n0.5 1 0 0\n1 1 1 1\n", "not above", id="repeated"),
+        pytest.param("0 0 0 0\n0.7 1 1 1\n0.3 1 0 0\n1 1 1 1\n", "not above", id="decreasing"),
+        pytest.param("0.1 0 0 0\n1 1 1 1\n", "0 and 1", id="no-stop-at-0"),
+        pytest.param("0 0 0 0\n0.9 1 1 1\n", "0 and 1", id="no-stop-at-1"),
+        pytest.param("0 0 0 0\n", "0 and 1", id="single-stop"),
+        pytest.param("# only comments\n", "0 and 1", id="no-stops"),
+        pytest.param("0 0 0 0\n1 1 1.5 1\n", "outside 0 to 1", id="colour-above-1"),
+        pytest.param("0 0 -0.1 0\n1 1 1 1\n", "outside 0 to 1", id="negative-colour"),
+        pytest.param("0 0 0 0\n1.2 1 1 1\n", "outside 0 to 1", id="position-above-1"),
+        pytest.param("0 0 0 0\n1 255 255 255\n", "outside 0 to 1", id="0-255-colours"),
+        pytest.param("0 0 0\n1 1 1 1\n", "line 1", id="too-few-values"),
+        pytest.param("0 0 0 0 0\n1 1 1 1\n", "line 1", id="too-many-values"),
+        pytest.param("0 black\n1 1 1 1\n", "line 1", id="not-numbers"),
+        pytest.param("0 0 0 nan\n1 1 1 1\n", "line 1", id="nan"),
+    ],
+)
+def test_bad_colour_stop_file_is_rejected_naming_it(
+    tmp_path, base, zstat, out, capsys, text, problem
+):
+    stops = tmp_path / "stops.txt"
+    stops.write_text(text)
+    argv = [base, "--intensity", zstat, "--cmap", str(stops), "-o", str(out)]
+    assert_fails(capsys, argv, out, str(stops), problem)
+
+
+def test_cmap_naming_neither_a_file_nor_a_matplotlib_map_is_rejected(base, zstat, out, capsys):
+    argv = [base, "--intensity", zstat, "--cmap", "no/such/stops.txt", "-o", str(out)]
+    assert_fails(capsys, argv, out, "no/such/stops.txt", "colour-stop file", "hot")
+
+
+def test_help_describes_colour_stop_files(capsys):
+    assert main(["--help"]) == 0
+    text = capsys.readouterr().out
+    assert "colour-stop file" in text
+    assert "position R G B" in text

@@ -1,6 +1,7 @@
 """Colour maps: turn an overlay's voxel values into colour and opacity."""
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -167,18 +168,8 @@ def default_label_colours(labels: np.ndarray, opacity: float) -> OverlayColours:
 
 def read_label_description_file(path: str) -> dict[int, RGB]:
     """Read an ITK-SNAP label description file into a map from label value to R, G, B."""
-    try:
-        # Latin-1 decodes any bytes: ITK-SNAP writes names in whatever encoding the system
-        # used, and names aren't used here.
-        lines = Path(path).read_text(encoding="latin-1").splitlines()
-    except FileNotFoundError:
-        raise OchreError(f"label colour map {path} does not exist") from None
-    except OSError as error:
-        raise OchreError(f"label colour map {path} cannot be read: {error.strerror}") from None
     colours: dict[int, RGB] = {}
-    for number, line in enumerate(lines, start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
+    for number, line in _data_lines(path, "label colour map"):
         match = _LABEL_LINE.match(line)
         rgb = (int(match["r"]), int(match["g"]), int(match["b"])) if match else None
         if rgb is None or max(rgb) > 255:
@@ -227,22 +218,19 @@ def label_colours(
 SUGGESTED_INTENSITY_COLOUR_MAPS = ("hot", "autumn", "winter", "cool", "viridis")
 
 
+ColourAt = Callable[[np.ndarray], np.ndarray]
+"""Maps colour map positions (0 to 1) to colours: an array of shape (..., 3), 0 to 1."""
+
+
 def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> OverlayColours:
-    """Colour an intensity overlay with the named matplotlib colour map.
+    """Colour an intensity overlay with colour_map: a colour-stop file when it names an
+    existing file, otherwise a matplotlib colour map name.
 
     Voxels with value 0 (or NaN) are transparent. Non-zero values map linearly from the lowest
     non-zero value (colour map position 0) to the highest (position 1); a single non-zero
     value takes position 1.
     """
-    # Imported here so label-only runs don't pay for matplotlib. Only colour data is used:
-    # no pyplot, so no display or backend is needed.
-    import matplotlib
-
-    if colour_map not in matplotlib.colormaps:
-        raise OchreError(
-            f"unknown colour map {colour_map!r} for an intensity overlay: use a matplotlib "
-            f"colour map name such as {', '.join(SUGGESTED_INTENSITY_COLOUR_MAPS)}"
-        )
+    colour_at = _intensity_colour_map(colour_map)
     values = values.astype(np.float64)
     shown = (values != 0) & ~np.isnan(values)
     position = np.ones(values.shape)
@@ -251,5 +239,77 @@ def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> Ov
         if high > low:
             position = np.clip((values - low) / (high - low), 0.0, 1.0)
     position[~shown] = 0.0
-    colours = matplotlib.colormaps[colour_map](position)[..., :3]
-    return OverlayColours(colours=colours, alpha=np.where(shown, opacity, 0.0))
+    return OverlayColours(colours=colour_at(position), alpha=np.where(shown, opacity, 0.0))
+
+
+def _intensity_colour_map(colour_map: str) -> ColourAt:
+    if Path(colour_map).is_file():
+        return _interpolate_colour_stops(*read_colour_stop_file(colour_map))
+
+    # Imported here so runs without a named colour map don't pay for matplotlib. Only colour
+    # data is used: no pyplot, so no display or backend is needed.
+    import matplotlib
+
+    if colour_map not in matplotlib.colormaps:
+        raise OchreError(
+            f"colour map {colour_map!r} for an intensity overlay is neither an existing "
+            "colour-stop file nor a matplotlib colour map name; use a name such as "
+            f"{', '.join(SUGGESTED_INTENSITY_COLOUR_MAPS)}"
+        )
+    matplotlib_map = matplotlib.colormaps[colour_map]
+    return lambda position: matplotlib_map(position)[..., :3]
+
+
+def read_colour_stop_file(path: str) -> tuple[np.ndarray, np.ndarray]:
+    """Read a colour-stop file into stop positions, shape (n,), and colours, shape (n, 3).
+
+    One stop per line, all four values from 0 to 1; positions strictly increasing from 0 to 1.
+    "#" lines and blank lines are ignored.
+    """
+
+    def fail(problem: str) -> OchreError:
+        return OchreError(f"colour-stop file {path} {problem}")
+
+    stops = []
+    for number, line in _data_lines(path, "colour-stop file"):
+        try:
+            stop = [float(field) for field in line.split()]
+        except ValueError:
+            stop = []
+        if len(stop) != 4:
+            raise fail(f"line {number} is not a colour stop: expected position R G B")
+        if not all(0 <= value <= 1 for value in stop):
+            raise fail(f"line {number} has a value outside 0 to 1")
+        if stops and stop[0] <= stops[-1][0]:
+            raise fail(f"line {number} has a position not above the one before")
+        stops.append(stop)
+    if not stops or stops[0][0] != 0 or stops[-1][0] != 1:
+        raise fail("must have stops at positions 0 and 1")
+    table = np.array(stops)
+    return table[:, 0], table[:, 1:]
+
+
+def _interpolate_colour_stops(positions: np.ndarray, colours: np.ndarray) -> ColourAt:
+    def colour_at(position: np.ndarray) -> np.ndarray:
+        channels = [np.interp(position, positions, channel) for channel in colours.T]
+        return np.stack(channels, axis=-1)
+
+    return colour_at
+
+
+def _data_lines(path: str, kind: str) -> list[tuple[int, str]]:
+    """The (line number, text) of each line of a colour map file that isn't blank or a "#"
+    comment, failing naming the file and its kind when it can't be read."""
+    try:
+        # Latin-1 decodes any bytes: ITK-SNAP writes label names in whatever encoding the
+        # system used, and elsewhere a stray byte is reported as a bad line, not a crash.
+        lines = Path(path).read_text(encoding="latin-1").splitlines()
+    except FileNotFoundError:
+        raise OchreError(f"{kind} {path} does not exist") from None
+    except OSError as error:
+        raise OchreError(f"{kind} {path} cannot be read: {error.strerror}") from None
+    return [
+        (number, line)
+        for number, line in enumerate(lines, start=1)
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
