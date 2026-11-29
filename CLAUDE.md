@@ -1,3 +1,10 @@
+## Commands
+
+- Install / sync dependencies: `uv sync`
+- Run tests: `uv run pytest`
+- Lint: `uv run ruff check .`
+- Format: `uv run ruff format .`
+
 ## Agent skills
 
 ### Issue tracker
