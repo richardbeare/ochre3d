@@ -1,0 +1,45 @@
+# ochre3d
+
+A command-line tool that combines 3D medical images by **Duff-Porter compositing** into a **colour volume**.
+
+## Language
+
+**Duff-Porter compositing**:
+Combining images that each carry colour and opacity using the alpha-composition operators, named and behaving as ImageMagick's Duff-Porter compose methods.
+_Avoid_: Porter-Duff, blending, overlaying
+
+**Base image**:
+The intensity image (e.g. MRI, CT) that every **overlay** is composited onto, and whose grid the **colour volume** shares.
+_Avoid_: background, reference, underlay
+
+**Overlay**:
+An image composited onto the **base image** to add colour, with one constant opacity; either a **label overlay** or an **intensity overlay**.
+_Avoid_: layer, foreground
+
+**Label overlay**:
+An **overlay** made from a label image (segmentation), where each label value gets its own colour.
+_Avoid_: segmentation overlay, mask
+
+**Intensity overlay**:
+An **overlay** made from an intensity image with a colour map applied, such as an fMRI activity map.
+_Avoid_: heat map, statistical overlay
+
+**Overlay stack**:
+The ordered **overlays** of one run, each composited with the Duff-Porter Over operator onto the result so far, starting from the **base image**; later overlays sit on top.
+_Avoid_: layers, layer order
+
+**Clip mask**:
+An image that limits where one **overlay** shows, and is never drawn itself; its region is either its non-zero voxels or chosen label values.
+_Avoid_: mask (ambiguous), ROI
+
+**Clipping**:
+Restricting an **overlay** to the inside (Duff-Porter In) or outside (Duff-Porter Out) of its **clip mask**, before it joins the **overlay stack**.
+_Avoid_: masking
+
+**Colour map**:
+The mapping from an **overlay**'s voxel values to colours: discrete per label value for a **label overlay**, continuous over a value range for an **intensity overlay**. Either a built-in default or user-defined.
+_Avoid_: lookup table, LUT, palette, colour table
+
+**Colour volume**:
+The output: a 3D image with an RGB value at each voxel, viewable in ITK-SNAP.
+_Avoid_: colour image, RGB image, overlay
