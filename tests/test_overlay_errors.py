@@ -276,3 +276,92 @@ def test_help_describes_colour_stop_files(capsys):
     text = capsys.readouterr().out
     assert "colour-stop file" in text
     assert "position R G B" in text
+
+
+@pytest.fixture
+def clip_mask(image_file):
+    return image_file("clip_mask.nii.gz", voxels([1, 0, 0, 0, 0, 0, 0, 0], dtype=np.uint8))
+
+
+def test_clip_mask_with_fractional_values_is_rejected_naming_it(image_file, base, seg, out, capsys):
+    clip_mask = image_file("clip_mask.nii.gz", voxels([1, 0.5, 0, 0, 0, 0, 0, 0]))
+    argv = [base, "--label", seg, "--clip", clip_mask, "-o", str(out)]
+    assert_fails(capsys, argv, out, clip_mask, "clip mask", "whole-number")
+
+
+def test_clip_mask_off_the_base_image_grid_is_rejected_naming_it(
+    image_file, base, seg, out, capsys
+):
+    clip_mask = image_file(
+        "clip_mask.nii.gz", np.zeros((2, 2, 2), np.uint8), spacing=(2.0, 1.0, 1.0)
+    )
+    argv = [base, "--label", seg, "--clip", clip_mask, "-o", str(out)]
+    assert_fails(capsys, argv, out, clip_mask, "clip mask", "spacing")
+
+
+def test_missing_clip_mask_is_rejected_naming_it(tmp_path, base, seg, out, capsys):
+    missing = str(tmp_path / "missing.nii.gz")
+    assert_fails(capsys, [base, "--label", seg, "--clip", missing, "-o", str(out)], out, missing)
+
+
+def test_clip_mask_must_be_single_component_3d(tmp_path, base, seg, out, capsys):
+    clip_mask = str(tmp_path / "clip_mask_2d.nii.gz")
+    sitk.WriteImage(sitk.Image(2, 2, sitk.sitkUInt8), clip_mask)
+    assert_fails(
+        capsys, [base, "--label", seg, "--clip", clip_mask, "-o", str(out)], out, clip_mask
+    )
+
+
+@pytest.mark.parametrize(
+    "clip_options, fragment",
+    [
+        pytest.param(["--clip-mode", "outside"], "--clip-mode", id="mode"),
+        pytest.param(["--clip-labels", "3"], "--clip-labels", id="labels"),
+    ],
+)
+def test_clip_options_without_clip_are_an_error(base, seg, out, capsys, clip_options, fragment):
+    argv = [base, "--label", seg, *clip_options, "-o", str(out)]
+    assert_fails(capsys, argv, out, fragment, "--clip")
+
+
+def test_clip_options_need_clip_on_their_own_overlay(base, seg, clip_mask, out, capsys):
+    argv = [base, "--label", seg, "--clip", clip_mask, "--label", seg, "--clip-mode", "outside"]
+    assert_fails(capsys, [*argv, "-o", str(out)], out, "--clip-mode", "needs --clip")
+
+
+def test_clip_twice_for_one_overlay_is_an_error(base, seg, clip_mask, out, capsys):
+    argv = [base, "--label", seg, "--clip", clip_mask, "--clip", clip_mask, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--clip", "more than once")
+
+
+def test_clip_before_any_overlay_is_an_error(base, seg, clip_mask, out, capsys):
+    argv = [base, "--clip", clip_mask, "--label", seg, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--clip")
+
+
+def test_clip_mode_must_be_inside_or_outside(base, seg, clip_mask, out, capsys):
+    argv = [base, "--label", seg, "--clip", clip_mask, "--clip-mode", "over", "-o", str(out)]
+    assert_fails(capsys, argv, out, "--clip-mode", "inside or outside")
+
+
+@pytest.mark.parametrize(
+    "labels, fragment",
+    [
+        pytest.param(["1.5"], "whole numbers", id="fraction"),
+        pytest.param([], "at least one", id="none"),
+    ],
+)
+def test_clip_labels_must_be_one_or_more_whole_numbers(
+    base, seg, clip_mask, out, capsys, labels, fragment
+):
+    argv = [base, "--label", seg, "--clip", clip_mask, "--clip-labels", *labels, "-o", str(out)]
+    assert_fails(capsys, argv, out, "--clip-labels", fragment)
+
+
+def test_help_describes_clipping_options(capsys):
+    assert main(["--help"]) == 0
+    text = capsys.readouterr().out
+    assert "--clip PATH" in text
+    assert "--clip-mode {inside,outside}" in text
+    assert "--clip-labels V [V ...]" in text
+    assert "never drawn" in text

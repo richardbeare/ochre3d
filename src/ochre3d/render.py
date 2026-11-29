@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -15,6 +16,17 @@ class OverlayColours:
 
     colours: np.ndarray
     alpha: np.ndarray
+
+
+ClipMode = Literal["inside", "outside"]
+"""Duff-Porter In ("inside") or Out ("outside"): which side of a clip mask's region to keep."""
+
+
+def apply_clipping(overlay: OverlayColours, region: np.ndarray, mode: ClipMode) -> OverlayColours:
+    """Clip an overlay to a clip mask's region (a boolean array): Duff-Porter In keeps it only
+    inside the region, Out only outside, by multiplying its alpha by 1 or 0."""
+    keep = region if mode == "inside" else ~region
+    return OverlayColours(colours=overlay.colours, alpha=overlay.alpha * keep)
 
 
 def render(

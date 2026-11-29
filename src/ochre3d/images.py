@@ -48,19 +48,27 @@ def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -
             )
 
 
-def label_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
-    """The image's voxels as int64 labels, failing naming the file unless every voxel is a
-    whole number from 0 up to the int64 maximum."""
+def whole_number_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
+    """The image's voxels as int64, failing naming the file unless every voxel is a whole
+    number within the int64 range."""
     values = sitk.GetArrayViewFromImage(image)
     if not np.issubdtype(values.dtype, np.integer):
         if not np.all(np.isfinite(values) & (values == np.round(values))):
-            raise OchreError(f"{role} {path} must hold whole-number label values only")
+            raise OchreError(f"{role} {path} must hold whole-number values only")
+    # The limits are powers of two, exactly representable as floats, so the comparisons are
+    # exact for float images too.
+    if values.size and (values.max() >= 2**63 or values.min() < -(2**63)):
+        raise OchreError(f"{role} {path} has values too large to use (beyond 64-bit integers)")
+    return values.astype(np.int64)
+
+
+def label_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
+    """The image's voxels as int64 labels, failing naming the file unless every voxel is a
+    whole number of 0 or more."""
+    values = whole_number_values(image, path, role)
     if values.size and values.min() < 0:
         raise OchreError(f"{role} {path} has negative label values; labels must be 0 or more")
-    # 2**63 itself is exactly representable as a float, so >= also catches float images.
-    if values.size and values.max() >= 2**63:
-        raise OchreError(f"{role} {path} has label values too large to use (2**63 or more)")
-    return values.astype(np.int64)
+    return values
 
 
 def write_colour_volume(rgb: np.ndarray, grid: sitk.Image, path: str) -> None:

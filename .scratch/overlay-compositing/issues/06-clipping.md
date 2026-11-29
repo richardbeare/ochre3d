@@ -6,10 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] `--clip PATH` after an overlay clips that overlay; the clip mask itself adds no colour
-- [ ] `inside` (default): overlay alpha is multiplied by 1 in the region, 0 elsewhere; `outside`: by 0 in the region, 1 elsewhere
-- [ ] With no `--clip-labels`, the region is every non-zero voxel; `--clip-labels V [V ...]` makes the region the voxels with those values
-- [ ] The same file can be both a displayed label overlay and another overlay's clip mask
-- [ ] Clip masks must be integer-valued (whole-number floating-point accepted), single-component 3D and on the base image's grid; errors name the file otherwise
-- [ ] Error when `--clip-mode` or `--clip-labels` is given without `--clip` for that overlay, or `--clip` is given twice for one overlay
-- [ ] `--help` describes `--clip`, `--clip-mode` and `--clip-labels`
+- [x] `--clip PATH` after an overlay clips that overlay; the clip mask itself adds no colour
+- [x] `inside` (default): overlay alpha is multiplied by 1 in the region, 0 elsewhere; `outside`: by 0 in the region, 1 elsewhere
+- [x] With no `--clip-labels`, the region is every non-zero voxel; `--clip-labels V [V ...]` makes the region the voxels with those values
+- [x] The same file can be both a displayed label overlay and another overlay's clip mask
+- [x] Clip masks must be integer-valued (whole-number floating-point accepted), single-component 3D and on the base image's grid; errors name the file otherwise
+- [x] Error when `--clip-mode` or `--clip-labels` is given without `--clip` for that overlay, or `--clip` is given twice for one overlay
+- [x] `--help` describes `--clip`, `--clip-mode` and `--clip-labels`
+
+## Comments
+
+- Implemented. Clip masks may hold negative whole numbers (only label overlays reject them), and `--clip-labels -1` works. `--clip-labels` takes every following number, so a path can't directly follow its values. Clip options may come in any order within their overlay, but each needs `--clip` on that same overlay. `--clip-labels` values that match no voxels give an empty region, so the overlay vanishes without a warning.

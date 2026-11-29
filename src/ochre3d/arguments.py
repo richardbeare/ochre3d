@@ -6,14 +6,16 @@ which a standard parser can't express, so arguments are read by hand.
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, get_args
 
 from ochre3d.colour_maps import SUGGESTED_INTENSITY_COLOUR_MAPS
 from ochre3d.errors import OchreError
+from ochre3d.render import ClipMode
 
 _HELP_TEMPLATE = """\
 usage: ochre3d BASE [--window LOW HIGH]
-               [{--label PATH | --intensity PATH} [--cmap CMAP] [--opacity A]]...
+               [{--label PATH | --intensity PATH} [--cmap CMAP] [--opacity A]
+                [--clip PATH] [--clip-labels V [V ...]] [--clip-mode {inside,outside}]]...
                -o OUTPUT
 
 Composite 3D images into an 8-bit RGB colour volume viewable in ITK-SNAP.
@@ -53,6 +55,15 @@ overlay options (apply to the overlay just before them, at most once each):
                     interpolated linearly between stops. Lines starting with # and blank
                     lines are ignored.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
+  --clip PATH       clip the overlay to a clip mask: a whole-number image on the base
+                    image's grid that limits where the overlay shows and is never drawn.
+                    It may be the same file as another overlay.
+  --clip-labels V [V ...]
+                    the clip mask's region is the voxels with these values. Default: its
+                    non-zero voxels. Needs --clip.
+  --clip-mode {inside,outside}
+                    inside (Duff-Porter In) keeps the overlay only in the region; outside
+                    (Duff-Porter Out) keeps it only outside. Default: inside. Needs --clip.
 
 output:
   -o OUTPUT         colour volume to write; the format follows the file extension
@@ -69,11 +80,22 @@ class UsageError(OchreError):
 
 
 @dataclass(frozen=True)
+class Clip:
+    """Restricts an overlay to the inside or outside of a clip mask's region."""
+
+    path: str
+    mode: ClipMode = "inside"
+    labels: tuple[int, ...] | None = None
+    """The region's label values; None means every non-zero voxel."""
+
+
+@dataclass(frozen=True)
 class LabelOverlay:
     kind_name: ClassVar[str] = "label overlay"
     path: str
     opacity: float = 1.0
     colour_map: str | None = None
+    clip: Clip | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +104,7 @@ class IntensityOverlay:
     path: str
     opacity: float = 1.0
     colour_map: str = "hot"
+    clip: Clip | None = None
 
 
 Overlay = LabelOverlay | IntensityOverlay
@@ -109,7 +132,7 @@ def parse(argv: list[str]) -> Run | Help:
     output: str | None = None
     overlays: list[_OverlayInProgress] = []
 
-    tokens = iter(argv)
+    tokens = _Tokens(argv)
     for token in tokens:
         if token == "-o":
             if output is not None:
@@ -134,6 +157,17 @@ def parse(argv: list[str]) -> Run | Help:
             overlay.set(token, "opacity", opacity)
         elif token == "--cmap":
             _current_overlay(overlays, token).set(token, "colour_map", _values(tokens, token, 1)[0])
+        elif token == "--clip":
+            _current_overlay(overlays, token).set_clip(token, "path", _values(tokens, token, 1)[0])
+        elif token == "--clip-mode":
+            overlay = _current_overlay(overlays, token)
+            mode = _values(tokens, token, 1)[0]
+            if mode not in get_args(ClipMode):
+                raise UsageError(f"--clip-mode must be inside or outside, got {mode!r}")
+            overlay.set_clip(token, "mode", mode)
+        elif token == "--clip-labels":
+            overlay = _current_overlay(overlays, token)
+            overlay.set_clip(token, "labels", _clip_labels(tokens))
         elif _looks_like_option(token):
             raise UsageError(f"unknown option {token}")
         elif base is None:
@@ -148,7 +182,7 @@ def parse(argv: list[str]) -> Run | Help:
     return Run(
         base=base,
         window=window,
-        overlays=tuple(o.kind(o.path, **o.options) for o in overlays),
+        overlays=tuple(o.build() for o in overlays),
         output=output,
     )
 
@@ -166,11 +200,61 @@ class _OverlayInProgress:
         self.kind = kind
         self.path = path
         self.options: dict[str, object] = {}
+        self.clip_options: dict[str, object] = {}
+        self.clip_option_names: list[str] = []
 
     def set(self, option: str, field: str, value: object) -> None:
-        if field in self.options:
+        self._set(self.options, option, field, value)
+
+    def set_clip(self, option: str, field: str, value: object) -> None:
+        self._set(self.clip_options, option, field, value)
+        self.clip_option_names.append(option)
+
+    def _set(self, fields: dict[str, object], option: str, field: str, value: object) -> None:
+        if field in fields:
             raise UsageError(f"{option} given more than once for overlay {self.path}")
-        self.options[field] = value
+        fields[field] = value
+
+    def build(self) -> Overlay:
+        if not self.clip_options:
+            return self.kind(self.path, **self.options)
+        if "path" not in self.clip_options:
+            given = " and ".join(self.clip_option_names)
+            raise UsageError(f"{given} for overlay {self.path} needs --clip")
+        return self.kind(self.path, **self.options, clip=Clip(**self.clip_options))
+
+
+class _Tokens:
+    """The command-line arguments, read one at a time with a look at the next."""
+
+    def __init__(self, argv: list[str]):
+        self._argv = argv
+        self._next = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> str:
+        if self._next >= len(self._argv):
+            raise StopIteration
+        self._next += 1
+        return self._argv[self._next - 1]
+
+    def peek(self) -> str | None:
+        return self._argv[self._next] if self._next < len(self._argv) else None
+
+
+def _clip_labels(tokens: _Tokens) -> tuple[int, ...]:
+    """The values after --clip-labels: every following number, at least one."""
+    labels = []
+    while (token := tokens.peek()) is not None and _is_number(token):
+        value = float(next(tokens))
+        if not value.is_integer():
+            raise UsageError(f"--clip-labels expects whole numbers, got {token!r}")
+        labels.append(int(value))
+    if not labels:
+        raise UsageError("--clip-labels needs at least one value")
+    return tuple(labels)
 
 
 def _current_overlay(overlays: list[_OverlayInProgress], option: str) -> _OverlayInProgress:
@@ -180,7 +264,7 @@ def _current_overlay(overlays: list[_OverlayInProgress], option: str) -> _Overla
     return overlays[-1]
 
 
-def _values(tokens, option: str, count: int) -> list[str]:
+def _values(tokens: _Tokens, option: str, count: int) -> list[str]:
     values = [value for _, value in zip(range(count), tokens, strict=False)]
     if len(values) < count or any(_looks_like_option(value) for value in values):
         raise UsageError(f"{option} needs {count} value{'s' if count > 1 else ''}")
