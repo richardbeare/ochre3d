@@ -193,5 +193,46 @@ def test_cmap_twice_for_one_overlay_is_an_error(base, seg, out, capsys):
 def test_help_describes_cmap_for_label_overlays(capsys):
     assert main(["--help"]) == 0
     text = capsys.readouterr().out
-    assert "--cmap FILE" in text
+    assert "--cmap CMAP" in text
     assert "ITK-SNAP label" in text
+
+
+@pytest.fixture
+def zstat(image_file):
+    return image_file("zstat.nii.gz", voxels([1.5, 0, 0, 0, 0, 0, 0, 0]))
+
+
+def test_unknown_intensity_colour_map_lists_the_suggested_names(base, zstat, out, capsys):
+    argv = [base, "--intensity", zstat, "--cmap", "hott", "-o", str(out)]
+    assert_fails(capsys, argv, out, "hott", "hot", "autumn", "winter", "cool", "viridis")
+
+
+def test_intensity_overlay_off_the_base_image_grid_is_rejected(image_file, base, out, capsys):
+    zstat = image_file("zstat.nii.gz", np.zeros((2, 2, 2), np.float32), origin=(1.0, 0.0, 0.0))
+    argv = [base, "--intensity", zstat, "-o", str(out)]
+    assert_fails(capsys, argv, out, zstat, "intensity overlay", "origin")
+
+
+def test_missing_intensity_overlay_is_rejected_naming_it(tmp_path, base, out, capsys):
+    missing = str(tmp_path / "missing.nii.gz")
+    assert_fails(capsys, [base, "--intensity", missing, "-o", str(out)], out, missing)
+
+
+def test_intensity_overlay_must_be_single_component_3d(tmp_path, base, out, capsys):
+    zstat = str(tmp_path / "rgb.nii.gz")
+    sitk.WriteImage(sitk.Image([2, 2, 2], sitk.sitkVectorFloat32, 3), zstat)
+    assert_fails(capsys, [base, "--intensity", zstat, "-o", str(out)], out, zstat)
+
+
+def test_intensity_overlay_options_follow_the_same_rules(base, zstat, out, capsys):
+    argv = [base, "--intensity", zstat, "--opacity", "0.5", "--opacity", "0.5", "-o", str(out)]
+    assert_fails(capsys, argv, out, "--opacity", "more than once")
+
+
+def test_help_describes_intensity_overlays_and_suggested_colour_maps(capsys):
+    assert main(["--help"]) == 0
+    text = capsys.readouterr().out
+    assert "--intensity PATH" in text
+    assert "matplotlib colour map name" in text
+    for name in ("hot", "autumn", "winter", "cool", "viridis"):
+        assert name in text

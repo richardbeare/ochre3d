@@ -221,3 +221,35 @@ def label_colours(
     if colour_map is None:
         return default_label_colours(labels, opacity), []
     return user_label_colours(labels, opacity, read_label_description_file(colour_map))
+
+
+# Suggested in --help and in the error for an unknown name; any matplotlib name works.
+SUGGESTED_INTENSITY_COLOUR_MAPS = ("hot", "autumn", "winter", "cool", "viridis")
+
+
+def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> OverlayColours:
+    """Colour an intensity overlay with the named matplotlib colour map.
+
+    Voxels with value 0 (or NaN) are transparent. Non-zero values map linearly from the lowest
+    non-zero value (colour map position 0) to the highest (position 1); a single non-zero
+    value takes position 1.
+    """
+    # Imported here so label-only runs don't pay for matplotlib. Only colour data is used:
+    # no pyplot, so no display or backend is needed.
+    import matplotlib
+
+    if colour_map not in matplotlib.colormaps:
+        raise OchreError(
+            f"unknown colour map {colour_map!r} for an intensity overlay: use a matplotlib "
+            f"colour map name such as {', '.join(SUGGESTED_INTENSITY_COLOUR_MAPS)}"
+        )
+    values = values.astype(np.float64)
+    shown = (values != 0) & ~np.isnan(values)
+    position = np.ones(values.shape)
+    if shown.any():
+        low, high = values[shown].min(), values[shown].max()
+        if high > low:
+            position = np.clip((values - low) / (high - low), 0.0, 1.0)
+    position[~shown] = 0.0
+    colours = matplotlib.colormaps[colour_map](position)[..., :3]
+    return OverlayColours(colours=colours, alpha=np.where(shown, opacity, 0.0))

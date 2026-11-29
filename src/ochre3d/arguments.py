@@ -6,11 +6,14 @@ which a standard parser can't express, so arguments are read by hand.
 
 import math
 from dataclasses import dataclass
+from typing import ClassVar
 
+from ochre3d.colour_maps import SUGGESTED_INTENSITY_COLOUR_MAPS
 from ochre3d.errors import OchreError
 
-HELP = """\
-usage: ochre3d BASE [--window LOW HIGH] [--label PATH [--cmap FILE] [--opacity A]]...
+_HELP_TEMPLATE = """\
+usage: ochre3d BASE [--window LOW HIGH]
+               [{--label PATH | --intensity PATH} [--cmap CMAP] [--opacity A]]...
                -o OUTPUT
 
 Composite 3D images into an 8-bit RGB colour volume viewable in ITK-SNAP.
@@ -31,14 +34,19 @@ overlays (each must be a 3D image on the base image's grid):
   --label PATH      add a label overlay: a segmentation or binary mask with whole-number
                     values. Label 0 is transparent; other labels take ITK-SNAP's default
                     label colours unless --cmap is given.
+  --intensity PATH  add an intensity overlay, such as a thresholded fMRI map. Voxels
+                    with value 0 (or NaN) are transparent; the colour map runs from the
+                    lowest non-zero value to the highest.
 
 overlay options (apply to the overlay just before them, at most once each):
-  --cmap FILE       the overlay's colour map. For a label overlay: an ITK-SNAP label
-                    description file (as saved by ITK-SNAP's label editor). Only each
-                    line's index and R, G, B are used; --opacity replaces the file's
-                    alpha, and its visibility columns are ignored. Labels the file
-                    doesn't list are transparent, with a warning naming them; label 0 is
-                    always transparent.
+  --cmap CMAP       the overlay's colour map.
+                    For a label overlay: an ITK-SNAP label description file (as saved by
+                    ITK-SNAP's label editor). Only each line's index and R, G, B are
+                    used; --opacity replaces the file's alpha, and its visibility columns
+                    are ignored. Labels the file doesn't list are transparent, with a
+                    warning naming them; label 0 is always transparent.
+                    For an intensity overlay: any matplotlib colour map name, such as
+                    {suggested}. Default: hot.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
 
 output:
@@ -48,22 +56,37 @@ output:
 """
 
 
+HELP = _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS))
+
+
 class UsageError(OchreError):
     """The command line is malformed."""
 
 
 @dataclass(frozen=True)
 class LabelOverlay:
+    kind_name: ClassVar[str] = "label overlay"
     path: str
     opacity: float = 1.0
     colour_map: str | None = None
 
 
 @dataclass(frozen=True)
+class IntensityOverlay:
+    kind_name: ClassVar[str] = "intensity overlay"
+    path: str
+    opacity: float = 1.0
+    colour_map: str = "hot"
+
+
+Overlay = LabelOverlay | IntensityOverlay
+
+
+@dataclass(frozen=True)
 class Run:
     base: str
     window: tuple[float, float] | None
-    overlays: tuple[LabelOverlay, ...]
+    overlays: tuple[Overlay, ...]
     output: str
 
 
@@ -96,8 +119,8 @@ def parse(argv: list[str]) -> Run | Help:
             if not low < high:
                 raise UsageError(f"--window LOW must be below HIGH, got {low:g} and {high:g}")
             window = (low, high)
-        elif token == "--label":
-            overlays.append(_OverlayInProgress(_values(tokens, token, 1)[0]))
+        elif token in _OVERLAY_KINDS:
+            overlays.append(_OverlayInProgress(_OVERLAY_KINDS[token], _values(tokens, token, 1)[0]))
         elif token == "--opacity":
             overlay = _current_overlay(overlays, token)
             opacity = _number(_values(tokens, token, 1)[0], token)
@@ -120,15 +143,22 @@ def parse(argv: list[str]) -> Run | Help:
     return Run(
         base=base,
         window=window,
-        overlays=tuple(LabelOverlay(o.path, **o.options) for o in overlays),
+        overlays=tuple(o.kind(o.path, **o.options) for o in overlays),
         output=output,
     )
+
+
+_OVERLAY_KINDS: dict[str, type[Overlay]] = {
+    "--label": LabelOverlay,
+    "--intensity": IntensityOverlay,
+}
 
 
 class _OverlayInProgress:
     """An overlay whose options are still being read; each option may be given once."""
 
-    def __init__(self, path: str):
+    def __init__(self, kind: type[Overlay], path: str):
+        self.kind = kind
         self.path = path
         self.options: dict[str, object] = {}
 

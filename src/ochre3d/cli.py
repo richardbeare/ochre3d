@@ -4,8 +4,8 @@ import sys
 
 import SimpleITK as sitk
 
-from ochre3d.arguments import Help, LabelOverlay, parse
-from ochre3d.colour_maps import label_colours
+from ochre3d.arguments import Help, IntensityOverlay, Overlay, parse
+from ochre3d.colour_maps import intensity_colours, label_colours
 from ochre3d.errors import OchreError
 from ochre3d.images import (
     check_same_grid,
@@ -35,11 +35,14 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _load_overlay(overlay: LabelOverlay, base: sitk.Image) -> OverlayColours:
+def _load_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     """Read and check an overlay against the base image, then apply its colour map."""
-    role = "label overlay"
+    role = overlay.kind_name
     image = read_scalar_volume(overlay.path, role)
     check_same_grid(image, base, overlay.path, role)
+    if isinstance(overlay, IntensityOverlay):
+        values = sitk.GetArrayViewFromImage(image)
+        return intensity_colours(values, overlay.opacity, overlay.colour_map)
     labels = label_values(image, overlay.path, role)
     colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map)
     if missing:
