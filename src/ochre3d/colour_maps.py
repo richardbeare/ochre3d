@@ -6,15 +6,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
+from ochre3d.render import OverlayColours
 
 
 @dataclass(frozen=True)
 class ArrayColours:
     """An overlay's colours (z, y, x, 3) and alpha (z, y, x) as numpy arrays, 0 to 1.
 
-    TEMPORARY: removed once colour maps work on SimpleITK images (simpleitk-pipeline 02, 03).
+    TEMPORARY: removed once colour maps work on SimpleITK images (simpleitk-pipeline 03).
     """
 
     colours: np.ndarray
@@ -169,13 +171,17 @@ ITKSNAP_LABEL_COLOURS = (
 )
 
 
-def default_label_colours(labels: np.ndarray, opacity: float) -> ArrayColours:
-    """Colour a label image with ITK-SNAP's default label colours; label 0 is transparent."""
-    rgb_by_entry = np.array(ITKSNAP_LABEL_COLOURS, dtype=np.float64) / 255
-    values = labels.astype(np.int64)
-    colours = rgb_by_entry[(values - 1) % len(rgb_by_entry)]
-    alpha = np.where(values != 0, opacity, 0.0)
-    return ArrayColours(colours=colours, alpha=alpha)
+def default_label_colours(labels: sitk.Image, opacity: float) -> OverlayColours:
+    """Colour an Int64 label image with ITK-SNAP's default label colours; label 0 is
+    transparent."""
+    # LabelToRGB colours label p with table entry p % n, but ITK-SNAP's table starts at label
+    # 1, so move its last entry to the front: entry p % n is then ITK-SNAP colour (p - 1) % n.
+    # (A dummy entry for label 0 would make the colours cycle every n + 1 labels instead.)
+    table = ITKSNAP_LABEL_COLOURS[-1:] + ITKSNAP_LABEL_COLOURS[:-1]
+    to_rgb = sitk.LabelToRGBImageFilter()
+    to_rgb.SetColormap([level for colour in table for level in colour])
+    to_rgb.SetBackgroundValue(0)
+    return OverlayColours.from_rgb(to_rgb.Execute(labels), _alpha(labels != 0, opacity))
 
 
 def read_label_description_file(path: str) -> dict[int, RGB]:
@@ -194,27 +200,35 @@ def read_label_description_file(path: str) -> dict[int, RGB]:
 
 
 def user_label_colours(
-    labels: np.ndarray, opacity: float, colour_map: dict[int, RGB]
-) -> tuple[ArrayColours, list[int]]:
-    """Colour a label image from a user colour map.
+    labels: sitk.Image, opacity: float, colour_map: dict[int, RGB]
+) -> tuple[OverlayColours, list[int]]:
+    """Colour an Int64 label image from a user colour map.
 
     Label 0 and labels the map doesn't list are transparent. Also returns the non-zero label
     values present in the image but missing from the map.
     """
-    values, positions = np.unique(labels, return_inverse=True)
-    present = [int(v) for v in values]
-    missing = [v for v in present if v != 0 and v not in colour_map]
-    rgb_by_value = np.array([colour_map.get(v, (0, 0, 0)) for v in present], dtype=np.float64)
-    rgb_by_value /= 255
-    drawn = np.array([v != 0 and v in colour_map for v in present])
-    positions = positions.reshape(labels.shape)
-    alpha = np.where(drawn[positions], opacity, 0.0)
-    return ArrayColours(colours=rgb_by_value[positions], alpha=alpha), missing
+    # LabelStatistics, not LabelShapeStatistics, which also measures each label's shape and
+    # is about ten times slower.
+    present_labels = sitk.LabelStatisticsImageFilter()
+    present_labels.Execute(labels, labels)
+    present = sorted(int(v) for v in present_labels.GetLabels() if v != 0)
+    missing = [v for v in present if v not in colour_map]
+
+    # ChangeLabel leaves values it isn't given unchanged, so every present label is mapped,
+    # unlisted ones to black (they are transparent anyway). Label 0 is already 0.
+    def channel(level_of: Callable[[int], int]) -> sitk.Image:
+        return sitk.ChangeLabel(labels, {v: level_of(v) for v in present})
+
+    channels = [
+        channel(lambda v, i=i: colour_map[v][i] if v in colour_map else 0) for i in range(3)
+    ]
+    drawn = channel(lambda v: 1 if v in colour_map else 0)
+    return OverlayColours.from_8bit(channels, _alpha(drawn, opacity)), missing
 
 
 def label_colours(
-    labels: np.ndarray, opacity: float, colour_map: str | None
-) -> tuple[ArrayColours, list[int]]:
+    labels: sitk.Image, opacity: float, colour_map: str | None
+) -> tuple[OverlayColours, list[int]]:
     """Colour a label overlay with ITK-SNAP's default label colours, or with the ITK-SNAP
     label description file colour_map when given.
 
@@ -224,6 +238,11 @@ def label_colours(
     if colour_map is None:
         return default_label_colours(labels, opacity), []
     return user_label_colours(labels, opacity, read_label_description_file(colour_map))
+
+
+def _alpha(shown: sitk.Image, opacity: float) -> sitk.Image:
+    """Float32 alpha: opacity where shown is non-zero, 0 elsewhere."""
+    return sitk.Cast(shown != 0, sitk.sitkFloat32) * opacity
 
 
 # Suggested in --help and in the error for an unknown name; any matplotlib name works.

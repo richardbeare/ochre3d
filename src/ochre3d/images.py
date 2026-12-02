@@ -3,7 +3,6 @@
 import math
 from pathlib import Path
 
-import numpy as np
 import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
@@ -52,27 +51,41 @@ def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -
             )
 
 
-def whole_number_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
-    """The image's voxels as int64, failing naming the file unless every voxel is a whole
-    number within the int64 range."""
-    values = sitk.GetArrayViewFromImage(image)
-    if not np.issubdtype(values.dtype, np.integer):
-        if not np.all(np.isfinite(values) & (values == np.round(values))):
-            raise OchreError(f"{role} {path} must hold whole-number values only")
+def whole_number_values(image: sitk.Image, path: str, role: str) -> sitk.Image:
+    """The image as Int64, failing naming the file unless every voxel is a whole number
+    within the int64 range."""
+    floating = image.GetPixelID() in (sitk.sitkFloat32, sitk.sitkFloat64)
+    if floating and _maximum((image != image) | (sitk.Abs(image) == math.inf)) > 0:
+        raise OchreError(f"{role} {path} must hold whole-number values only")
     # The limits are powers of two, exactly representable as floats, so the comparisons are
-    # exact for float images too.
-    if values.size and (values.max() >= 2**63 or values.min() < -(2**63)):
+    # exact (for uint64 images the extrema are reported as doubles, so values within about
+    # 1000 of 2**63 are also refused).
+    extrema = sitk.MinimumMaximumImageFilter()
+    extrema.Execute(image)
+    if extrema.GetMaximum() >= 2**63 or extrema.GetMinimum() < -(2**63):
         raise OchreError(f"{role} {path} has values too large to use (beyond 64-bit integers)")
-    return values.astype(np.int64)
+    values = sitk.Cast(image, sitk.sitkInt64)
+    # Casting truncates, so a voxel is whole when casting it back gives the same value.
+    if floating and _maximum(sitk.Cast(values, image.GetPixelID()) != image) > 0:
+        raise OchreError(f"{role} {path} must hold whole-number values only")
+    return values
 
 
-def label_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
-    """The image's voxels as int64 labels, failing naming the file unless every voxel is a
-    whole number of 0 or more."""
+def label_values(image: sitk.Image, path: str, role: str) -> sitk.Image:
+    """The image as Int64 labels, failing naming the file unless every voxel is a whole
+    number of 0 or more."""
     values = whole_number_values(image, path, role)
-    if values.size and values.min() < 0:
+    extrema = sitk.MinimumMaximumImageFilter()
+    extrema.Execute(values)
+    if extrema.GetMinimum() < 0:
         raise OchreError(f"{role} {path} has negative label values; labels must be 0 or more")
     return values
+
+
+def _maximum(image: sitk.Image) -> float:
+    extrema = sitk.MinimumMaximumImageFilter()
+    extrema.Execute(image)
+    return extrema.GetMaximum()
 
 
 def write_colour_volume(colour: sitk.Image, path: str) -> None:

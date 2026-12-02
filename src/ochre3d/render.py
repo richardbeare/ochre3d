@@ -4,6 +4,7 @@ All voxel work is SimpleITK image arithmetic in Float32 (ADR 0002). Every image 
 the base image's grid.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -17,8 +18,8 @@ ClipMode = Literal["inside", "outside"]
 def image_from_array(array: np.ndarray, grid: sitk.Image) -> sitk.Image:
     """A Float32 image of a (z, y, x) array on grid's spacing, origin and direction.
 
-    TEMPORARY: the one place numpy image data comes back into SimpleITK, while colour maps
-    and clip regions are still computed in numpy. Removed by issue 03 of simpleitk-pipeline.
+    TEMPORARY: the one place numpy image data comes back into SimpleITK, while intensity colour
+    maps are still computed in numpy. Removed by issue 03 of simpleitk-pipeline.
     """
     image = sitk.GetImageFromArray(np.asarray(array, dtype=np.float32))
     image.CopyInformation(grid)
@@ -39,6 +40,17 @@ class OverlayColours:
         """TEMPORARY (see image_from_array): colours (z, y, x, 3) and alpha (z, y, x) arrays."""
         r, g, b = (image_from_array(colours[..., channel], grid) for channel in range(3))
         return cls(r=r, g=g, b=b, alpha=image_from_array(alpha, grid))
+
+    @classmethod
+    def from_8bit(cls, channels: Sequence[sitk.Image], alpha: sitk.Image) -> "OverlayColours":
+        """From R, G, B channel images holding 0 to 255 and a Float32 alpha image."""
+        r, g, b = (sitk.Divide(sitk.Cast(channel, sitk.sitkFloat32), 255.0) for channel in channels)
+        return cls(r=r, g=g, b=b, alpha=alpha)
+
+    @classmethod
+    def from_rgb(cls, rgb: sitk.Image, alpha: sitk.Image) -> "OverlayColours":
+        """From an unsigned 8-bit RGB vector image and a Float32 alpha image."""
+        return cls.from_8bit([sitk.VectorIndexSelectionCast(rgb, i) for i in range(3)], alpha)
 
     @property
     def channels(self) -> tuple[sitk.Image, sitk.Image, sitk.Image]:

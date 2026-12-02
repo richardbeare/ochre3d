@@ -2,7 +2,6 @@
 
 import sys
 
-import numpy as np
 import SimpleITK as sitk
 
 from ochre3d.arguments import Clip, Help, IntensityOverlay, Overlay, parse
@@ -15,7 +14,7 @@ from ochre3d.images import (
     whole_number_values,
     write_colour_volume,
 )
-from ochre3d.render import ColourVolume, OverlayColours, image_from_array
+from ochre3d.render import ColourVolume, OverlayColours
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,25 +42,38 @@ def _load_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     colours = _coloured_overlay(overlay, base)
     if overlay.clip is None:
         return colours
-    region = image_from_array(_clip_region(overlay.clip, base), base)
-    return colours.clipped(region, overlay.clip.mode)
+    return colours.clipped(_clip_region(overlay.clip, base), overlay.clip.mode)
 
 
-def _clip_region(clip: Clip, base: sitk.Image) -> np.ndarray:
-    """The clip mask's region: its voxels with the chosen label values, or else non-zero."""
+def _read_on_base_grid(path: str, role: str, base: sitk.Image) -> sitk.Image:
+    """Read an image and check it lies on the base image's grid.
+
+    The grid check allows a small tolerance but SimpleITK's arithmetic doesn't, so the image
+    then takes the base image's spacing, origin and direction exactly.
+    """
+    image = read_scalar_volume(path, role)
+    check_same_grid(image, base, path, role)
+    image.CopyInformation(base)
+    return image
+
+
+def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
+    """The clip mask's region as Float32, 1 inside and 0 outside: its voxels with the chosen
+    label values, or else its non-zero voxels."""
     role = "clip mask"
-    image = read_scalar_volume(clip.path, role)
-    check_same_grid(image, base, clip.path, role)
-    values = whole_number_values(image, clip.path, role)
+    values = whole_number_values(_read_on_base_grid(clip.path, role, base), clip.path, role)
     if clip.labels is None:
-        return values != 0
-    return np.isin(values, clip.labels)
+        region = values != 0
+    else:
+        region = values != values  # all 0
+        for label in clip.labels:
+            region = region | (values == label)
+    return sitk.Cast(region, sitk.sitkFloat32)
 
 
 def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
-    image = read_scalar_volume(overlay.path, role)
-    check_same_grid(image, base, overlay.path, role)
+    image = _read_on_base_grid(overlay.path, role, base)
     if isinstance(overlay, IntensityOverlay):
         values = sitk.GetArrayViewFromImage(image)
         colours = intensity_colours(values, overlay.opacity, overlay.colour_map)
@@ -74,7 +86,7 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
             f"{role} {overlay.path} has labels missing from colour map {overlay.colour_map}, "
             f"drawn transparent: {listed}"
         )
-    return OverlayColours.from_arrays(colours.colours, colours.alpha, base)
+    return colours
 
 
 def _warn(message: str) -> None:
