@@ -1,6 +1,6 @@
 """Intensity overlays coloured from a user's colour-stop file."""
 
-from conftest import rgb, voxels
+from conftest import assert_near, rgb, voxels
 from ochre3d.cli import main
 
 BASE = [0, 100, 200, 200, 200, 200, 200, 200]
@@ -22,7 +22,7 @@ def test_colours_interpolate_linearly_between_two_stops(image_file, tmp_path):
 
     colours = rgb(out).reshape(-1, 3).tolist()
     assert colours[0] == [0, 0, 255]  # t = 0: blue
-    assert colours[1] == [128, 0, 128]  # t = 0.5: (0.5, 0, 0.5)
+    assert_near(colours[1], [128, 0, 128])  # t = 0.5: (0.5, 0, 0.5)
     assert colours[2] == [255, 0, 0]  # t = 1: red
 
 
@@ -41,7 +41,7 @@ def test_colours_interpolate_within_the_surrounding_pair_of_stops(image_file, tm
     colours = rgb(out).reshape(-1, 3).tolist()
     assert colours[0] == [0, 0, 0]
     assert colours[1] == [128, 0, 0]  # halfway from black to red: (0.5, 0, 0)
-    assert colours[2] == [255, 128, 128]  # halfway from red to white: (1, 0.5, 0.5)
+    assert_near(colours[2], [255, 128, 128])  # halfway from red to white: (1, 0.5, 0.5)
     assert colours[3] == [255, 255, 255]
 
 

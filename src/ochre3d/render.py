@@ -8,22 +8,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-import numpy as np
 import SimpleITK as sitk
 
 ClipMode = Literal["inside", "outside"]
 """Duff-Porter In ("inside") or Out ("outside"): which side of a clip mask's region to keep."""
-
-
-def image_from_array(array: np.ndarray, grid: sitk.Image) -> sitk.Image:
-    """A Float32 image of a (z, y, x) array on grid's spacing, origin and direction.
-
-    TEMPORARY: the one place numpy image data comes back into SimpleITK, while intensity colour
-    maps are still computed in numpy. Removed by issue 03 of simpleitk-pipeline.
-    """
-    image = sitk.GetImageFromArray(np.asarray(array, dtype=np.float32))
-    image.CopyInformation(grid)
-    return image
 
 
 @dataclass(frozen=True)
@@ -34,12 +22,6 @@ class OverlayColours:
     g: sitk.Image
     b: sitk.Image
     alpha: sitk.Image
-
-    @classmethod
-    def from_arrays(cls, colours: np.ndarray, alpha: np.ndarray, grid: sitk.Image):
-        """TEMPORARY (see image_from_array): colours (z, y, x, 3) and alpha (z, y, x) arrays."""
-        r, g, b = (image_from_array(colours[..., channel], grid) for channel in range(3))
-        return cls(r=r, g=g, b=b, alpha=image_from_array(alpha, grid))
 
     @classmethod
     def from_8bit(cls, channels: Sequence[sitk.Image], alpha: sitk.Image) -> "OverlayColours":

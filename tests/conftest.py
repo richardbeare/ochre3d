@@ -30,3 +30,11 @@ def voxels(values, shape=(2, 2, 2), dtype=np.float32):
 def rgb(path):
     """The colour volume at path as a (z, y, x, 3) array."""
     return sitk.GetArrayFromImage(sitk.ReadImage(str(path)))
+
+
+def assert_near(colour, expected, tolerance=1):
+    """Assert an RGB colour is within tolerance of expected in every channel: colour maps
+    are sampled into a 256-entry table, so mid-map colours can move by one 8-bit step."""
+    assert all(abs(a - e) <= tolerance for a, e in zip(colour, expected, strict=True)), (
+        f"{colour} is not within {tolerance} of {expected}"
+    )

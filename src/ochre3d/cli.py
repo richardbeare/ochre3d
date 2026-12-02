@@ -75,9 +75,7 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
     image = _read_on_base_grid(overlay.path, role, base)
     if isinstance(overlay, IntensityOverlay):
-        values = sitk.GetArrayViewFromImage(image)
-        colours = intensity_colours(values, overlay.opacity, overlay.colour_map)
-        return OverlayColours.from_arrays(colours.colours, colours.alpha, base)
+        return intensity_colours(image, overlay.opacity, overlay.colour_map)
     labels = label_values(image, overlay.path, role)
     colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map)
     if missing:

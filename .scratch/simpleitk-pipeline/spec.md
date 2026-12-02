@@ -24,7 +24,7 @@ The command line, help text, colour-map sources and error and warning messages d
   - User label description files: `ChangeLabel` builds each channel and a "drawn" mask from the file's map; labels the file doesn't list are transparent. The label values present (for the missing-label warning) come from `LabelShapeStatisticsImageFilter.GetLabels()` or an equivalent SimpleITK filter.
 - **Intensity overlays:**
   - Position `t = (v − min_nonzero) / (max − min_nonzero)`, clamped to 0–1, `t = 1` when `max == min_nonzero`; zero and NaN voxels are transparent. All in SimpleITK arithmetic.
-  - Index `Cast(Clamp(t·255 + 0.5, 0, 255), UInt16)`, coloured with `LabelToRGB` using a 256-entry table and background value −1 (so index 0 is coloured too).
+  - Index `Cast(Clamp(t·256, 0, 255), UInt16)` (matplotlib's own lookup: entry floor(t·256), t = 1 taking the last entry), coloured with `LabelToRGB` using a 256-entry table and background value −1 (so index 0 is coloured too).
   - Tables: a matplotlib name gives `cmap(np.linspace(0, 1, 256))[:, :3]`; a colour-stop file is resampled to 256 entries with `np.interp` per channel. `hot` (matplotlib) stays the default. Name and file resolution is unchanged; `ScalarToRGBColormap` and SimpleITK colour map names are not used.
 - **Value checks** (label overlays and clip masks): whole numbers only (`Round` compared with the image, and no NaN or infinite values) for floating-point images; within the int64 range (`MinimumMaximum`); labels 0 or more. Messages unchanged.
 - **Clip region:** non-zero voxels, or the voxels whose value is one of `--clip-labels` (for example a union of `BinaryThreshold` per value, or `ChangeLabel`), as a Float32 0/1 image.

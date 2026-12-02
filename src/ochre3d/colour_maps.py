@@ -2,7 +2,6 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -10,18 +9,6 @@ import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
 from ochre3d.render import OverlayColours
-
-
-@dataclass(frozen=True)
-class ArrayColours:
-    """An overlay's colours (z, y, x, 3) and alpha (z, y, x) as numpy arrays, 0 to 1.
-
-    TEMPORARY: removed once colour maps work on SimpleITK images (simpleitk-pipeline 03).
-    """
-
-    colours: np.ndarray
-    alpha: np.ndarray
-
 
 RGB = tuple[int, int, int]
 
@@ -249,11 +236,12 @@ def _alpha(shown: sitk.Image, opacity: float) -> sitk.Image:
 SUGGESTED_INTENSITY_COLOUR_MAPS = ("hot", "autumn", "winter", "cool", "viridis")
 
 
-ColourAt = Callable[[np.ndarray], np.ndarray]
-"""Maps colour map positions (0 to 1) to colours: an array of shape (..., 3), 0 to 1."""
+# Every intensity colour map is sampled into a table this long (ADR 0002). It matches
+# matplotlib's own table size, so matplotlib maps lose nothing.
+TABLE_SIZE = 256
 
 
-def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> ArrayColours:
+def intensity_colours(values: sitk.Image, opacity: float, colour_map: str) -> OverlayColours:
     """Colour an intensity overlay with colour_map: a colour-stop file when it names an
     existing file, otherwise a matplotlib colour map name.
 
@@ -261,23 +249,46 @@ def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> Ar
     non-zero value (colour map position 0) to the highest (position 1); a single non-zero
     value takes position 1.
     """
-    colour_at = _intensity_colour_map(colour_map)
-    values = values.astype(np.float64)
-    shown = (values != 0) & ~np.isnan(values)
-    position = np.ones(values.shape)
-    if shown.any():
-        low, high = values[shown].min(), values[shown].max()
-        if high > low:
-            position = np.clip((values - low) / (high - low), 0.0, 1.0)
-    position[~shown] = 0.0
-    return ArrayColours(colours=colour_at(position), alpha=np.where(shown, opacity, 0.0))
+    table = _intensity_colour_table(colour_map)
+    values = sitk.Cast(values, sitk.sitkFloat32)
+    shown = (values != 0) & (values == values)  # NaN != NaN
+    position = _position(values, shown)
+    # Table entry floor(position * TABLE_SIZE), position 1 taking the last entry: the same
+    # lookup matplotlib makes, so matplotlib maps give matplotlib's own colours.
+    index = sitk.Cast(
+        sitk.Clamp(position * float(TABLE_SIZE), upperBound=TABLE_SIZE - 1), sitk.sitkUInt16
+    )
+    # LabelToRGB is meant for labels, but it is the one SimpleITK filter that colours voxels
+    # from a custom table: index i gets entry i % TABLE_SIZE. Background -1 matches no index.
+    to_rgb = sitk.LabelToRGBImageFilter()
+    to_rgb.SetColormap([int(level) for level in np.rint(table * 255).ravel()])
+    to_rgb.SetBackgroundValue(-1)
+    return OverlayColours.from_rgb(to_rgb.Execute(index), _alpha(shown, opacity))
 
 
-def _intensity_colour_map(colour_map: str) -> ColourAt:
+def _position(values: sitk.Image, shown: sitk.Image) -> sitk.Image:
+    """Colour map positions from 0 (lowest shown value) to 1 (highest), 0 where not shown."""
+    statistics = sitk.LabelStatisticsImageFilter()
+    statistics.Execute(values, shown)
+    if statistics.HasLabel(1) and statistics.GetMaximum(1) > statistics.GetMinimum(1):
+        low, high = statistics.GetMinimum(1), statistics.GetMaximum(1)
+        position = sitk.Clamp(sitk.Divide(values - low, high - low), lowerBound=0, upperBound=1)
+    else:
+        position = sitk.Cast(shown, sitk.sitkFloat32)  # one shown value: position 1
+    return sitk.Mask(position, shown)
+
+
+def _intensity_colour_table(colour_map: str) -> np.ndarray:
+    """The colour map sampled at TABLE_SIZE evenly spaced positions from 0 to 1, shape
+    (TABLE_SIZE, 3). For a matplotlib map this is exactly its own table; colour stops are
+    sampled the way matplotlib samples a LinearSegmentedColormap."""
+    positions = np.linspace(0.0, 1.0, TABLE_SIZE)
     if Path(colour_map).is_file():
-        return _interpolate_colour_stops(*read_colour_stop_file(colour_map))
+        stop_positions, stop_colours = read_colour_stop_file(colour_map)
+        channels = [np.interp(positions, stop_positions, channel) for channel in stop_colours.T]
+        return np.stack(channels, axis=-1)
 
-    # Imported here so runs without a named colour map don't pay for matplotlib. Only colour
+    # Imported here so runs with a colour-stop file don't pay for matplotlib. Only colour
     # data is used: no pyplot, so no display or backend is needed.
     import matplotlib
 
@@ -287,8 +298,7 @@ def _intensity_colour_map(colour_map: str) -> ColourAt:
             "colour-stop file nor a matplotlib colour map name; use a name such as "
             f"{', '.join(SUGGESTED_INTENSITY_COLOUR_MAPS)}"
         )
-    matplotlib_map = matplotlib.colormaps[colour_map]
-    return lambda position: matplotlib_map(position)[..., :3]
+    return matplotlib.colormaps[colour_map](positions)[:, :3]
 
 
 def read_colour_stop_file(path: str) -> tuple[np.ndarray, np.ndarray]:
@@ -318,14 +328,6 @@ def read_colour_stop_file(path: str) -> tuple[np.ndarray, np.ndarray]:
         raise fail("must have stops at positions 0 and 1")
     table = np.array(stops)
     return table[:, 0], table[:, 1:]
-
-
-def _interpolate_colour_stops(positions: np.ndarray, colours: np.ndarray) -> ColourAt:
-    def colour_at(position: np.ndarray) -> np.ndarray:
-        channels = [np.interp(position, positions, channel) for channel in colours.T]
-        return np.stack(channels, axis=-1)
-
-    return colour_at
 
 
 def _data_lines(path: str, kind: str) -> list[tuple[int, str]]:
