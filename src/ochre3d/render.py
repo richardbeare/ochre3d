@@ -1,59 +1,116 @@
-"""Render a base image and an overlay stack into a colour volume."""
+"""Render a base image and an overlay stack into a colour volume.
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+All voxel work is SimpleITK image arithmetic in Float32 (ADR 0002). Every image here lies on
+the base image's grid.
+"""
+
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
-
-
-@dataclass(frozen=True)
-class OverlayColours:
-    """An overlay as colour and opacity per voxel, ready to composite.
-
-    colours: floats 0 to 1, shape (z, y, x, 3). alpha: floats 0 to 1, shape (z, y, x).
-    """
-
-    colours: np.ndarray
-    alpha: np.ndarray
-
+import SimpleITK as sitk
 
 ClipMode = Literal["inside", "outside"]
 """Duff-Porter In ("inside") or Out ("outside"): which side of a clip mask's region to keep."""
 
 
-def apply_clipping(overlay: OverlayColours, region: np.ndarray, mode: ClipMode) -> OverlayColours:
-    """Clip an overlay to a clip mask's region (a boolean array): Duff-Porter In keeps it only
-    inside the region, Out only outside, by multiplying its alpha by 1 or 0."""
-    keep = region if mode == "inside" else ~region
-    return OverlayColours(colours=overlay.colours, alpha=overlay.alpha * keep)
+def image_from_array(array: np.ndarray, grid: sitk.Image) -> sitk.Image:
+    """A Float32 image of a (z, y, x) array on grid's spacing, origin and direction.
 
-
-def render(
-    base: np.ndarray,
-    window: tuple[float, float] | None,
-    overlay_stack: Sequence[OverlayColours] = (),
-) -> np.ndarray:
-    """Draw the base image as opaque greyscale, then composite each overlay on top with Over.
-
-    The window defaults to the base image's minimum to maximum, ignoring NaN. A window with
-    no width, and NaN voxels, are drawn black. Returns an unsigned 8-bit array with a
-    trailing RGB axis.
+    TEMPORARY: the one place numpy image data comes back into SimpleITK, while colour maps
+    and clip regions are still computed in numpy. Removed by issue 03 of simpleitk-pipeline.
     """
-    result = np.repeat(_grey(base, window)[..., np.newaxis], 3, axis=-1)
-    for overlay in overlay_stack:
-        alpha = overlay.alpha[..., np.newaxis]
-        result = overlay.colours * alpha + result * (1 - alpha)
-    return np.rint(result * 255).astype(np.uint8)
+    image = sitk.GetImageFromArray(np.asarray(array, dtype=np.float32))
+    image.CopyInformation(grid)
+    return image
 
 
-def _grey(base: np.ndarray, window: tuple[float, float] | None) -> np.ndarray:
-    intensities = base.astype(np.float64)
+@dataclass(frozen=True)
+class OverlayColours:
+    """An overlay as colour and opacity per voxel, ready to composite: Float32 images, 0 to 1."""
+
+    r: sitk.Image
+    g: sitk.Image
+    b: sitk.Image
+    alpha: sitk.Image
+
+    @classmethod
+    def from_arrays(cls, colours: np.ndarray, alpha: np.ndarray, grid: sitk.Image):
+        """TEMPORARY (see image_from_array): colours (z, y, x, 3) and alpha (z, y, x) arrays."""
+        r, g, b = (image_from_array(colours[..., channel], grid) for channel in range(3))
+        return cls(r=r, g=g, b=b, alpha=image_from_array(alpha, grid))
+
+    @property
+    def channels(self) -> tuple[sitk.Image, sitk.Image, sitk.Image]:
+        return self.r, self.g, self.b
+
+    def clipped(self, region: sitk.Image, mode: ClipMode) -> "OverlayColours":
+        """Clip to a clip mask's region (Float32, 1 inside, 0 outside): Duff-Porter In keeps the
+        overlay only inside the region, Out only outside, by multiplying its alpha by 1 or 0."""
+        keep = region if mode == "inside" else 1.0 - region
+        return replace(self, alpha=self.alpha * keep)
+
+
+@dataclass(frozen=True)
+class ColourVolume:
+    """The colour volume so far: opaque, as Float32 channel images, 0 to 1."""
+
+    r: sitk.Image
+    g: sitk.Image
+    b: sitk.Image
+
+    @classmethod
+    def from_base(cls, base: sitk.Image, window: tuple[float, float] | None) -> "ColourVolume":
+        """The base image as opaque greyscale through window.
+
+        The window defaults to the base image's minimum to maximum, ignoring NaN. A window
+        with no width, and NaN voxels, are drawn black.
+        """
+        grey = _grey(base, window)
+        return cls(r=grey, g=grey, b=grey)
+
+    @property
+    def channels(self) -> tuple[sitk.Image, sitk.Image, sitk.Image]:
+        return self.r, self.g, self.b
+
+    def over(self, overlay: OverlayColours) -> "ColourVolume":
+        """Composite overlay on top with Duff-Porter Over; the result stays opaque."""
+        alpha = overlay.alpha
+        below = 1.0 - alpha
+        r, g, b = (
+            colour * alpha + result * below
+            for colour, result in zip(overlay.channels, self.channels, strict=True)
+        )
+        return ColourVolume(r=r, g=g, b=b)
+
+    def to_image(self) -> sitk.Image:
+        """An unsigned 8-bit RGB vector image on the base image's grid."""
+        return sitk.Compose(
+            [
+                sitk.Clamp(sitk.Round(channel * 255.0), sitk.sitkUInt8, 0, 255)
+                for channel in self.channels
+            ]
+        )
+
+
+def _grey(base: sitk.Image, window: tuple[float, float] | None) -> sitk.Image:
+    intensities = sitk.Cast(base, sitk.sitkFloat32)
+    nan = intensities != intensities
     if window is None:
-        finite = intensities[~np.isnan(intensities)]
-        window = (finite.min(), finite.max()) if finite.size else (0.0, 0.0)
+        window = _range_ignoring_nan(intensities, nan)
     low, high = window
     if not high > low:
-        return np.zeros(base.shape)
-    grey = np.clip((intensities - low) / (high - low), 0.0, 1.0)
-    return np.nan_to_num(grey, nan=0.0)
+        black = sitk.Image(base.GetSize(), sitk.sitkFloat32)
+        black.CopyInformation(base)
+        return black
+    grey = sitk.IntensityWindowing(intensities, low, high, 0.0, 1.0)
+    return sitk.Mask(grey, nan, outsideValue=0.0, maskingValue=1)
+
+
+def _range_ignoring_nan(intensities: sitk.Image, nan: sitk.Image) -> tuple[float, float]:
+    """The minimum and maximum of the voxels that aren't NaN, or (0, 0) if all are."""
+    statistics = sitk.LabelStatisticsImageFilter()
+    statistics.Execute(intensities, nan == 0)
+    if not statistics.HasLabel(1):
+        return 0.0, 0.0
+    return statistics.GetMinimum(1), statistics.GetMaximum(1)

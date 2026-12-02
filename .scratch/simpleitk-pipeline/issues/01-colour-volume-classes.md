@@ -6,10 +6,15 @@
 
 **Status:** ready-for-agent
 
-- [ ] `OverlayColours` holds Float32 `r`, `g`, `b`, `alpha` images; `clipped(region, mode)` implements In and Out
-- [ ] `ColourVolume.from_base(base, window)` uses `IntensityWindowing`; the default window ignores NaN; NaN voxels and a zero-width window are black
-- [ ] `ColourVolume.over(overlay)` and `to_image()` (round, clamp, UInt8, `Compose`, base image's grid)
-- [ ] `write_colour_volume` takes the image from `to_image()`; no `GetImageFromArray` there
-- [ ] `cli.py` composites overlay by overlay; a failing run still writes nothing
-- [ ] Grid check uses `math.isclose`; `images.py` no longer needs numpy for it
-- [ ] Tests pass, with ±1 per channel allowed only where colour-mapped or blended values moved; changed expectations listed in the commit
+- [x] `OverlayColours` holds Float32 `r`, `g`, `b`, `alpha` images; `clipped(region, mode)` implements In and Out
+- [x] `ColourVolume.from_base(base, window)` uses `IntensityWindowing`; the default window ignores NaN; NaN voxels and a zero-width window are black
+- [x] `ColourVolume.over(overlay)` and `to_image()` (round, clamp, UInt8, `Compose`, base image's grid)
+- [x] `write_colour_volume` takes the image from `to_image()`; no `GetImageFromArray` there
+- [x] `cli.py` composites overlay by overlay; a failing run still writes nothing
+- [x] Grid check uses `math.isclose`; `images.py` no longer needs numpy for it
+- [x] Tests pass, with ±1 per channel allowed only where colour-mapped or blended values moved; changed expectations listed in the commit
+
+## Comments
+
+- Implemented. All 124 existing tests pass unchanged, so no expectation needed the ±1 tolerance. The temporary numpy bridge is `image_from_array` (plus `OverlayColours.from_arrays`, which calls it) in `render.py`, used for colour-map output and the clip region; colour maps return a temporary `ArrayColours` in `colour_maps.py`. The default window uses `LabelStatisticsImageFilter` over the non-NaN voxels. Rounding is now `sitk.Round` (half away from zero) where numpy used `rint` (half to even).
+- For 02: overlays read from disk only match the base image's grid within 1e-5, but SimpleITK arithmetic needs the two grids to match within its own (tighter) tolerance, so copy the base image's information onto each overlay and clip mask before combining them.

@@ -15,7 +15,7 @@ from ochre3d.images import (
     whole_number_values,
     write_colour_volume,
 )
-from ochre3d.render import OverlayColours, apply_clipping, render
+from ochre3d.render import ColourVolume, OverlayColours, image_from_array
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,9 +26,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         base = read_scalar_volume(run.base, "base image")
-        overlay_stack = [_load_overlay(overlay, base) for overlay in run.overlays]
-        colours = render(sitk.GetArrayViewFromImage(base), run.window, overlay_stack)
-        write_colour_volume(colours, base, run.output)
+        volume = ColourVolume.from_base(base, run.window)
+        for overlay in run.overlays:
+            volume = volume.over(_load_overlay(overlay, base))
+        write_colour_volume(volume.to_image(), run.output)
     except OchreError as error:
         return _fail(str(error))
     except (RuntimeError, OSError) as error:
@@ -42,7 +43,8 @@ def _load_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     colours = _coloured_overlay(overlay, base)
     if overlay.clip is None:
         return colours
-    return apply_clipping(colours, _clip_region(overlay.clip, base), overlay.clip.mode)
+    region = image_from_array(_clip_region(overlay.clip, base), base)
+    return colours.clipped(region, overlay.clip.mode)
 
 
 def _clip_region(clip: Clip, base: sitk.Image) -> np.ndarray:
@@ -62,7 +64,8 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     check_same_grid(image, base, overlay.path, role)
     if isinstance(overlay, IntensityOverlay):
         values = sitk.GetArrayViewFromImage(image)
-        return intensity_colours(values, overlay.opacity, overlay.colour_map)
+        colours = intensity_colours(values, overlay.opacity, overlay.colour_map)
+        return OverlayColours.from_arrays(colours.colours, colours.alpha, base)
     labels = label_values(image, overlay.path, role)
     colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map)
     if missing:
@@ -71,7 +74,7 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
             f"{role} {overlay.path} has labels missing from colour map {overlay.colour_map}, "
             f"drawn transparent: {listed}"
         )
-    return colours
+    return OverlayColours.from_arrays(colours.colours, colours.alpha, base)
 
 
 def _warn(message: str) -> None:

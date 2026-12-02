@@ -1,5 +1,6 @@
 """Reading, checking and writing images."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +42,10 @@ def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -
         ("origin", sitk.Image.GetOrigin),
         ("direction", sitk.Image.GetDirection),
     ):
-        if not np.allclose(get(image), get(base), rtol=GRID_TOLERANCE, atol=GRID_TOLERANCE):
+        if not all(
+            math.isclose(a, b, rel_tol=GRID_TOLERANCE, abs_tol=GRID_TOLERANCE)
+            for a, b in zip(get(image), get(base), strict=True)
+        ):
             raise OchreError(
                 f"{role} {path} does not match the base image's {name}: "
                 f"{_for_message(get(image))} versus {_for_message(get(base))}"
@@ -71,14 +75,12 @@ def label_values(image: sitk.Image, path: str, role: str) -> np.ndarray:
     return values
 
 
-def write_colour_volume(rgb: np.ndarray, grid: sitk.Image, path: str) -> None:
-    """Write an RGB array (z, y, x, 3) as a vector image on grid's spacing, origin and direction."""
+def write_colour_volume(colour: sitk.Image, path: str) -> None:
+    """Write the colour volume, an RGB vector image, to path."""
     # Checked here because some SimpleITK writers print their own error for a missing directory.
     directory = Path(path).parent
     if not directory.is_dir():
         raise OchreError(f"cannot write colour volume {path}: directory {directory} does not exist")
-    colour = sitk.GetImageFromArray(rgb, isVector=True)
-    colour.CopyInformation(grid)
     try:
         sitk.WriteImage(colour, path)
     except RuntimeError:

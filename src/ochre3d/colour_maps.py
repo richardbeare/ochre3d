@@ -2,12 +2,24 @@
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from ochre3d.errors import OchreError
-from ochre3d.render import OverlayColours
+
+
+@dataclass(frozen=True)
+class ArrayColours:
+    """An overlay's colours (z, y, x, 3) and alpha (z, y, x) as numpy arrays, 0 to 1.
+
+    TEMPORARY: removed once colour maps work on SimpleITK images (simpleitk-pipeline 02, 03).
+    """
+
+    colours: np.ndarray
+    alpha: np.ndarray
+
 
 RGB = tuple[int, int, int]
 
@@ -157,13 +169,13 @@ ITKSNAP_LABEL_COLOURS = (
 )
 
 
-def default_label_colours(labels: np.ndarray, opacity: float) -> OverlayColours:
+def default_label_colours(labels: np.ndarray, opacity: float) -> ArrayColours:
     """Colour a label image with ITK-SNAP's default label colours; label 0 is transparent."""
     rgb_by_entry = np.array(ITKSNAP_LABEL_COLOURS, dtype=np.float64) / 255
     values = labels.astype(np.int64)
     colours = rgb_by_entry[(values - 1) % len(rgb_by_entry)]
     alpha = np.where(values != 0, opacity, 0.0)
-    return OverlayColours(colours=colours, alpha=alpha)
+    return ArrayColours(colours=colours, alpha=alpha)
 
 
 def read_label_description_file(path: str) -> dict[int, RGB]:
@@ -183,7 +195,7 @@ def read_label_description_file(path: str) -> dict[int, RGB]:
 
 def user_label_colours(
     labels: np.ndarray, opacity: float, colour_map: dict[int, RGB]
-) -> tuple[OverlayColours, list[int]]:
+) -> tuple[ArrayColours, list[int]]:
     """Colour a label image from a user colour map.
 
     Label 0 and labels the map doesn't list are transparent. Also returns the non-zero label
@@ -197,12 +209,12 @@ def user_label_colours(
     drawn = np.array([v != 0 and v in colour_map for v in present])
     positions = positions.reshape(labels.shape)
     alpha = np.where(drawn[positions], opacity, 0.0)
-    return OverlayColours(colours=rgb_by_value[positions], alpha=alpha), missing
+    return ArrayColours(colours=rgb_by_value[positions], alpha=alpha), missing
 
 
 def label_colours(
     labels: np.ndarray, opacity: float, colour_map: str | None
-) -> tuple[OverlayColours, list[int]]:
+) -> tuple[ArrayColours, list[int]]:
     """Colour a label overlay with ITK-SNAP's default label colours, or with the ITK-SNAP
     label description file colour_map when given.
 
@@ -222,7 +234,7 @@ ColourAt = Callable[[np.ndarray], np.ndarray]
 """Maps colour map positions (0 to 1) to colours: an array of shape (..., 3), 0 to 1."""
 
 
-def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> OverlayColours:
+def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> ArrayColours:
     """Colour an intensity overlay with colour_map: a colour-stop file when it names an
     existing file, otherwise a matplotlib colour map name.
 
@@ -239,7 +251,7 @@ def intensity_colours(values: np.ndarray, opacity: float, colour_map: str) -> Ov
         if high > low:
             position = np.clip((values - low) / (high - low), 0.0, 1.0)
     position[~shown] = 0.0
-    return OverlayColours(colours=colour_at(position), alpha=np.where(shown, opacity, 0.0))
+    return ArrayColours(colours=colour_at(position), alpha=np.where(shown, opacity, 0.0))
 
 
 def _intensity_colour_map(colour_map: str) -> ColourAt:
