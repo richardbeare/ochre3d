@@ -1,7 +1,7 @@
 """Colour maps: turn an overlay's voxel values into colour and opacity."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -158,17 +158,59 @@ ITKSNAP_LABEL_COLOURS = (
 )
 
 
-def default_label_colours(labels: sitk.Image, opacity: float) -> OverlayColours:
-    """Colour an Int64 label image with ITK-SNAP's default label colours; label 0 is
-    transparent."""
-    # LabelToRGB colours label p with table entry p % n, but ITK-SNAP's table starts at label
-    # 1, so move its last entry to the front: entry p % n is then ITK-SNAP colour (p - 1) % n.
-    # (A dummy entry for label 0 would make the colours cycle every n + 1 labels instead.)
-    table = ITKSNAP_LABEL_COLOURS[-1:] + ITKSNAP_LABEL_COLOURS[:-1]
+# matplotlib's qualitative colour maps: lists of distinct colours, so they can be cyclic label
+# colour maps. Its other maps vary smoothly, giving neighbouring labels near-identical colours.
+MATPLOTLIB_LABEL_COLOUR_MAPS = (
+    "tab10",
+    "tab20",
+    "tab20b",
+    "tab20c",
+    "Set1",
+    "Set2",
+    "Set3",
+    "Pastel1",
+    "Pastel2",
+    "Paired",
+    "Accent",
+    "Dark2",
+)
+
+# Every name a label overlay's --cmap accepts, in the order --help and errors list them. Each
+# names a cyclic label colour map.
+LABEL_COLOUR_MAP_NAMES = ("itksnap", *MATPLOTLIB_LABEL_COLOUR_MAPS)
+
+
+def cyclic_label_colours(
+    labels: sitk.Image, opacity: float, colours: Sequence[RGB]
+) -> OverlayColours:
+    """Colour an Int64 label image with a cyclic label colour map: label v takes
+    colours[(v - 1) % n]; label 0 is transparent."""
+    # LabelToRGB colours label p with table entry p % n, but the list starts at label 1, so
+    # move its last entry to the front: entry p % n is then colours[(p - 1) % n]. (A dummy
+    # entry for label 0 would make the colours cycle every n + 1 labels instead.)
+    table = [*colours[-1:], *colours[:-1]]
     to_rgb = sitk.LabelToRGBImageFilter()
     to_rgb.SetColormap([level for colour in table for level in colour])
     to_rgb.SetBackgroundValue(0)
     return OverlayColours.from_rgb(to_rgb.Execute(labels), _alpha(labels != 0, opacity))
+
+
+def named_label_colour_map(name: str) -> tuple[RGB, ...]:
+    """The colours of the cyclic label colour map called name, one of LABEL_COLOUR_MAP_NAMES."""
+    if name == "itksnap":
+        return ITKSNAP_LABEL_COLOURS
+    if name in MATPLOTLIB_LABEL_COLOUR_MAPS:
+        # Imported here so runs that don't use a matplotlib map don't pay for matplotlib.
+        import matplotlib
+
+        return tuple(
+            (round(r * 255), round(g * 255), round(b * 255))
+            for r, g, b, *_ in matplotlib.colormaps[name].colors
+        )
+    raise OchreError(
+        f"colour map {name!r} for a label overlay is neither an existing label description "
+        f"file nor a label colour map name; use one of: {', '.join(LABEL_COLOUR_MAP_NAMES)}"
+    )
 
 
 def read_label_description_file(path: str) -> dict[int, RGB]:
@@ -216,15 +258,17 @@ def user_label_colours(
 def label_colours(
     labels: sitk.Image, opacity: float, colour_map: str | None
 ) -> tuple[OverlayColours, list[int]]:
-    """Colour a label overlay with ITK-SNAP's default label colours, or with the ITK-SNAP
-    label description file colour_map when given.
+    """Colour a label overlay: with ITK-SNAP's default label colours when colour_map is None;
+    as an ITK-SNAP label description file when colour_map names an existing file; otherwise
+    with the named cyclic label colour map.
 
-    Also returns the non-zero label values present but missing from that file (drawn
-    transparent); always empty for the default colours.
+    Also returns the non-zero label values present but missing from a label description file
+    (drawn transparent); always empty for a named colour map.
     """
-    if colour_map is None:
-        return default_label_colours(labels, opacity), []
-    return user_label_colours(labels, opacity, read_label_description_file(colour_map))
+    if colour_map is not None and Path(colour_map).is_file():
+        return user_label_colours(labels, opacity, read_label_description_file(colour_map))
+    colours = named_label_colour_map("itksnap" if colour_map is None else colour_map)
+    return cyclic_label_colours(labels, opacity, colours), []
 
 
 def _alpha(shown: sitk.Image, opacity: float) -> sitk.Image:

@@ -5,10 +5,11 @@ which a standard parser can't express, so arguments are read by hand.
 """
 
 import math
+import textwrap
 from dataclasses import dataclass
 from typing import ClassVar, get_args
 
-from ochre3d.colour_maps import SUGGESTED_INTENSITY_COLOUR_MAPS
+from ochre3d.colour_maps import LABEL_COLOUR_MAP_NAMES, SUGGESTED_INTENSITY_COLOUR_MAPS
 from ochre3d.errors import OchreError
 from ochre3d.render import ClipMode
 
@@ -42,11 +43,19 @@ overlays (each must be a 3D image on the base image's grid):
 
 overlay options (apply to the overlay just before them, at most once each):
   --cmap CMAP       the overlay's colour map.
-                    For a label overlay: an ITK-SNAP label description file (as saved by
-                    ITK-SNAP's label editor). Only each line's index and R, G, B are
-                    used; --opacity replaces the file's alpha, and its visibility columns
-                    are ignored. Labels the file doesn't list are transparent, with a
-                    warning naming them; label 0 is always transparent.
+                    For a label overlay: a cyclic colour map name, or, if CMAP names an
+                    existing file, an ITK-SNAP label description file. Label 0 is always
+                    transparent.
+                    A cyclic colour map is a list of colours: label 1 takes the first,
+                    label 2 the second, and so on, starting again from the first when the
+                    list runs out. Default: itksnap (ITK-SNAP's default label colours).
+                    The others are matplotlib's qualitative maps. Names:
+                    {label_names}
+                    A label description file (as saved by ITK-SNAP's label editor) gives
+                    each label its colour. Only each line's index and R, G, B are used;
+                    --opacity replaces the file's alpha, and its visibility columns are
+                    ignored. Labels the file doesn't list are transparent, with a warning
+                    naming them.
                     For an intensity overlay: any matplotlib colour map name, such as
                     {suggested}; or, if CMAP names an existing file, a colour-stop
                     file. Default: hot.
@@ -72,7 +81,21 @@ output:
 """
 
 
-HELP = _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS))
+_HELP_INDENT = " " * 20
+
+
+def _name_list(names: tuple[str, ...]) -> str:
+    """names comma-separated and wrapped to the help text's width, for a placeholder that
+    starts its own help line."""
+    wrapped = textwrap.fill(
+        ", ".join(names), width=88, initial_indent=_HELP_INDENT, subsequent_indent=_HELP_INDENT
+    )
+    return wrapped.removeprefix(_HELP_INDENT)  # the template already indents the first line
+
+
+HELP = _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS)).replace(
+    "{label_names}", _name_list(LABEL_COLOUR_MAP_NAMES)
+)
 
 
 class UsageError(OchreError):

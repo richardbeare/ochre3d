@@ -157,9 +157,23 @@ def test_option_missing_its_value_does_not_swallow_the_next_option(base, out, ca
     assert_fails(capsys, [*argv, "0.5"], out, f"{option} needs")
 
 
-def test_missing_label_colour_map_is_rejected_naming_it(tmp_path, base, seg, out, capsys):
+LABEL_COLOUR_MAP_NAMES = ["itksnap", "tab10", "tab20", "Set1", "Paired", "Dark2"]
+
+
+def test_missing_label_colour_map_is_an_unknown_name_listing_the_names(
+    tmp_path, base, seg, out, capsys
+):
     missing = str(tmp_path / "missing.txt")
-    assert_fails(capsys, [base, "--label", seg, "--cmap", missing, "-o", str(out)], out, missing)
+    argv = [base, "--label", seg, "--cmap", missing, "-o", str(out)]
+    assert_fails(capsys, argv, out, missing, *LABEL_COLOUR_MAP_NAMES)
+
+
+@pytest.mark.parametrize("name", ["tab11", "viridis", "hot"])
+def test_unknown_or_non_qualitative_label_colour_map_name_is_rejected_listing_the_names(
+    base, seg, out, capsys, name
+):
+    argv = [base, "--label", seg, "--cmap", name, "-o", str(out)]
+    assert_fails(capsys, argv, out, repr(name), *LABEL_COLOUR_MAP_NAMES)
 
 
 @pytest.mark.parametrize(
@@ -195,6 +209,8 @@ def test_help_describes_cmap_for_label_overlays(capsys):
     text = capsys.readouterr().out
     assert "--cmap CMAP" in text
     assert "ITK-SNAP label" in text
+    for name in LABEL_COLOUR_MAP_NAMES:
+        assert name in text
 
 
 @pytest.fixture
