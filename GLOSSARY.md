@@ -40,6 +40,14 @@ _Avoid_: masking
 The mapping from an **overlay**'s voxel values to colours: discrete per label value for a **label overlay**, continuous over a value range for an **intensity overlay**. Either a built-in default or user-defined.
 _Avoid_: lookup table, LUT, palette, colour table
 
+**Cyclic label colour map**:
+A **colour map** for a **label overlay** that is an ordered list of colours, taken in turn by successive label values and repeating once the list runs out, so every non-zero label gets a colour; label 0 is transparent.
+_Avoid_: sequential colour map, colour list
+
+**Keyed label colour map**:
+A **colour map** for a **label overlay** that names a colour for each listed label value; labels it doesn't list are transparent.
+_Avoid_: non-sequential colour map, lookup table, LUT
+
 **Colour volume**:
 The output: a 3D image with an RGB value at each voxel, viewable in ITK-SNAP.
 _Avoid_: colour image, RGB image, overlay
