@@ -9,7 +9,11 @@ import textwrap
 from dataclasses import dataclass
 from typing import ClassVar, get_args
 
-from ochre3d.colour_maps import LABEL_COLOUR_MAP_NAMES, SUGGESTED_INTENSITY_COLOUR_MAPS
+from ochre3d.colour_maps import (
+    GGSCI_LISTED_NAMES,
+    MATPLOTLIB_LABEL_COLOUR_MAPS,
+    SUGGESTED_INTENSITY_COLOUR_MAPS,
+)
 from ochre3d.errors import OchreError
 from ochre3d.render import ClipMode
 
@@ -48,8 +52,10 @@ overlay options (apply to the overlay just before them, at most once each):
                     A cyclic colour map is a list of colours: label 1 takes the first,
                     label 2 the second, and so on, starting again from the first when the
                     list runs out. Default: itksnap (ITK-SNAP's default label colours).
-                    The others are matplotlib's qualitative maps. Names:
-                    {label_names}
+                    matplotlib's qualitative maps:
+                    {matplotlib_names}
+                    ggsci's palettes (each also as family_variant, such as npg_nrc):
+                    {ggsci_names}
                     A label file gives each label its colour. It is either
                     an ITK-SNAP label description file (as saved by ITK-SNAP's label
                     editor), or a FreeSurfer colour table (FreeSurferColorLUT.txt
@@ -99,8 +105,10 @@ def _name_list(names: tuple[str, ...]) -> str:
     return wrapped.removeprefix(_HELP_INDENT)  # the template already indents the first line
 
 
-HELP = _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS)).replace(
-    "{label_names}", _name_list(LABEL_COLOUR_MAP_NAMES)
+HELP = (
+    _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS))
+    .replace("{matplotlib_names}", _name_list(MATPLOTLIB_LABEL_COLOUR_MAPS))
+    .replace("{ggsci_names}", _name_list(GGSCI_LISTED_NAMES))
 )
 
 

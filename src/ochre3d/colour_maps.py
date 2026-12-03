@@ -9,6 +9,7 @@ import numpy as np
 import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
+from ochre3d.ggsci_palettes import GGSCI_PALETTES
 from ochre3d.render import OverlayColours
 
 RGB = tuple[int, int, int]
@@ -187,9 +188,32 @@ MATPLOTLIB_LABEL_COLOUR_MAPS = (
     "Dark2",
 )
 
-# Every name a label overlay's --cmap accepts, in the order --help and errors list them. Each
-# names a cyclic label colour map.
-LABEL_COLOUR_MAP_NAMES = ("itksnap", *MATPLOTLIB_LABEL_COLOUR_MAPS)
+# ggsci's palettes by name: family_variant always, and the bare family name when the family
+# has only one variant.
+GGSCI_LABEL_COLOUR_MAPS: dict[str, tuple[str, ...]] = {
+    **{
+        f"{family}_{variant}": colours
+        for family, variants in GGSCI_PALETTES.items()
+        for variant, colours in variants.items()
+    },
+    **{
+        family: colours
+        for family, variants in GGSCI_PALETTES.items()
+        if len(variants) == 1
+        for colours in variants.values()
+    },
+}
+
+# Each ggsci palette once, by its shortest name, as --help and errors list them.
+GGSCI_LISTED_NAMES = tuple(
+    name
+    for family, variants in GGSCI_PALETTES.items()
+    for name in ([family] if len(variants) == 1 else [f"{family}_{v}" for v in variants])
+)
+
+# Every label colour map name, each palette once, in the order --help and errors list them.
+# Each names a cyclic label colour map.
+LABEL_COLOUR_MAP_NAMES = ("itksnap", *MATPLOTLIB_LABEL_COLOUR_MAPS, *GGSCI_LISTED_NAMES)
 
 
 def cyclic_label_colours(
@@ -219,10 +243,16 @@ def named_label_colour_map(name: str) -> tuple[RGB, ...]:
             (round(r * 255), round(g * 255), round(b * 255))
             for r, g, b, *_ in matplotlib.colormaps[name].colors
         )
+    if name in GGSCI_LABEL_COLOUR_MAPS:
+        return tuple(
+            (int(code[1:3], 16), int(code[3:5], 16), int(code[5:7], 16))
+            for code in GGSCI_LABEL_COLOUR_MAPS[name]
+        )
     raise OchreError(
         f"colour map {name!r} for a label overlay is neither an existing ITK-SNAP or "
         "FreeSurfer label file nor a label colour map name; use one of: "
-        f"{', '.join(LABEL_COLOUR_MAP_NAMES)}"
+        f"{', '.join(LABEL_COLOUR_MAP_NAMES)} (ggsci palettes also go by family_variant, "
+        "such as npg_nrc)"
     )
 
 
