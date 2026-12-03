@@ -264,6 +264,17 @@ def read_label_file(path: str) -> list[LabelFileLine]:
     return entries
 
 
+def cyclic_label_colour_map(path: str, lines: list[LabelFileLine]) -> list[RGB]:
+    """A label file's lines as a cyclic label colour map: the colours in line order, skipping
+    index 0 (always transparent) and ignoring the other indices."""
+    colours = [line.colour for line in lines if line.index != 0]
+    if not colours:
+        raise OchreError(
+            f"label colour map {path} has no line with a non-zero index to use with --cycle"
+        )
+    return colours
+
+
 def keyed_label_colour_map(path: str, lines: list[LabelFileLine]) -> dict[int, RGB]:
     """A label file's lines as a keyed label colour map: index to colour, each index once."""
     colours: dict[int, RGB] = {}
@@ -307,16 +318,25 @@ def user_label_colours(
 
 
 def label_colours(
-    labels: sitk.Image, opacity: float, colour_map: str | None
+    labels: sitk.Image, opacity: float, colour_map: str | None, cycle: bool = False
 ) -> tuple[OverlayColours, list[int]]:
     """Colour a label overlay: with ITK-SNAP's default label colours when colour_map is None;
     as a keyed label colour map when colour_map names an existing label file; otherwise
-    with the named cyclic label colour map.
+    with the named cyclic label colour map. With cycle, colour_map must be a label file, read
+    as a cyclic label colour map in line order.
 
     Also returns the non-zero label values present but missing from a label file
     (drawn transparent); always empty for a named colour map.
     """
-    if colour_map is not None and Path(colour_map).is_file():
+    is_file = colour_map is not None and Path(colour_map).is_file()
+    if cycle:
+        if not is_file:
+            raise OchreError(
+                f"--cycle needs --cmap to name an existing label file, got {colour_map!r}"
+            )
+        colours = cyclic_label_colour_map(colour_map, read_label_file(colour_map))
+        return cyclic_label_colours(labels, opacity, colours), []
+    if is_file:
         colours = keyed_label_colour_map(colour_map, read_label_file(colour_map))
         return user_label_colours(labels, opacity, colours)
     colours = named_label_colour_map("itksnap" if colour_map is None else colour_map)

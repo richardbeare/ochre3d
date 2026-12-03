@@ -77,7 +77,7 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     if isinstance(overlay, IntensityOverlay):
         return intensity_colours(image, overlay.opacity, overlay.colour_map)
     labels = label_values(image, overlay.path, role)
-    colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map)
+    colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map, overlay.cycle)
     if missing:
         listed = ", ".join(str(v) for v in missing)
         _warn(

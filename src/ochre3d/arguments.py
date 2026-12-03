@@ -15,7 +15,7 @@ from ochre3d.render import ClipMode
 
 _HELP_TEMPLATE = """\
 usage: ochre3d BASE [--window LOW HIGH]
-               [{--label PATH | --intensity PATH} [--cmap CMAP] [--opacity A]
+               [{--label PATH | --intensity PATH} [--cmap CMAP] [--cycle] [--opacity A]
                 [--clip PATH] [--clip-labels V [V ...]] [--clip-mode {inside,outside}]]...
                -o OUTPUT
 
@@ -57,7 +57,7 @@ overlay options (apply to the overlay just before them, at most once each):
                     each line's index and R, G, B (0-255) are used; --opacity replaces
                     the alpha, and visibility columns are ignored. Each index may appear
                     once. Labels the file doesn't list are transparent, with a warning
-                    naming them.
+                    naming them. With --cycle, the file is a cyclic colour map instead.
                     For an intensity overlay: any matplotlib colour map name, such as
                     {suggested}; or, if CMAP names an existing file, a colour-stop
                     file. Default: hot.
@@ -65,6 +65,10 @@ overlay options (apply to the overlay just before them, at most once each):
                     value from 0 to 1, positions strictly increasing from 0 to 1; colours are
                     interpolated linearly between stops. Lines starting with # and blank
                     lines are ignored.
+  --cycle           for a label overlay whose --cmap is a label file: use the file's
+                    colours in line order as a cyclic colour map. Lines with index 0
+                    are skipped and the other indices are ignored, so label 1 takes the
+                    first remaining line's colour, label 2 the next, and so on.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
   --clip PATH       clip the overlay to a clip mask: a whole-number image on the base
                     image's grid that limits where the overlay shows and is never drawn.
@@ -120,6 +124,8 @@ class LabelOverlay:
     path: str
     opacity: float = 1.0
     colour_map: str | None = None
+    cycle: bool = False
+    """Read colour_map, a label file, as a cyclic label colour map in line order."""
     clip: Clip | None = None
 
 
@@ -182,6 +188,8 @@ def parse(argv: list[str]) -> Run | Help:
             overlay.set(token, "opacity", opacity)
         elif token == "--cmap":
             _current_overlay(overlays, token).set(token, "colour_map", _values(tokens, token, 1)[0])
+        elif token == "--cycle":
+            _current_overlay(overlays, token).set(token, "cycle", True)
         elif token == "--clip":
             _current_overlay(overlays, token).set_clip(token, "path", _values(tokens, token, 1)[0])
         elif token == "--clip-mode":
@@ -241,6 +249,11 @@ class _OverlayInProgress:
         fields[field] = value
 
     def build(self) -> Overlay:
+        if self.options.get("cycle"):
+            if self.kind is not LabelOverlay:
+                raise UsageError(f"--cycle applies only to a label overlay, not {self.path}")
+            if "colour_map" not in self.options:
+                raise UsageError(f"--cycle for overlay {self.path} needs --cmap with a label file")
         if not self.clip_options:
             return self.kind(self.path, **self.options)
         if "path" not in self.clip_options:
