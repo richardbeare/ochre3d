@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -12,12 +13,23 @@ from ochre3d.render import OverlayColours
 
 RGB = tuple[int, int, int]
 
-# A data line of an ITK-SNAP label description file:
-# index, R, G, B (0-255), alpha, visibility, mesh visibility, "quoted name". Like ITK-SNAP's
-# own reader (ColorLabelTable::LoadFromFile), the name's closing quote is optional.
-_LABEL_LINE = re.compile(
-    r"^\s*(?P<index>\d+)\s+(?P<r>\d+)\s+(?P<g>\d+)\s+(?P<b>\d+)"
-    r"\s+[-+.\deE]+\s+\d+\s+\d+\s+\".*$"
+# The data line layouts of the two label colour map file formats. A file's first data line
+# decides its format, and every data line must then be in that format.
+_LABEL_FILE_FORMATS = {
+    # index, R, G, B (0-255), alpha, visibility, mesh visibility, "quoted name". Like ITK-SNAP's
+    # own reader (ColorLabelTable::LoadFromFile), the name's closing quote is optional.
+    "ITK-SNAP label description": re.compile(
+        r"^\s*(?P<index>\d+)\s+(?P<r>\d+)\s+(?P<g>\d+)\s+(?P<b>\d+)"
+        r"\s+[-+.\deE]+\s+\d+\s+\d+\s+\".*$"
+    ),
+    # index, unquoted name without spaces, R, G, B (0-255), A: FreeSurferColorLUT.txt.
+    "FreeSurfer colour table": re.compile(
+        r"^\s*(?P<index>\d+)\s+\S+\s+(?P<r>\d+)\s+(?P<g>\d+)\s+(?P<b>\d+)\s+[-+.\deE]+\s*$"
+    ),
+}
+_LABEL_FILE_LAYOUTS = (
+    'ITK-SNAP label description lines (index R G B alpha visibility mesh "name") or '
+    "FreeSurfer colour table lines (index Name R G B A)"
 )
 
 # ITK-SNAP's default label colours, in order. Label value i (i > 0) takes entry (i - 1) % 130;
@@ -208,23 +220,62 @@ def named_label_colour_map(name: str) -> tuple[RGB, ...]:
             for r, g, b, *_ in matplotlib.colormaps[name].colors
         )
     raise OchreError(
-        f"colour map {name!r} for a label overlay is neither an existing label description "
-        f"file nor a label colour map name; use one of: {', '.join(LABEL_COLOUR_MAP_NAMES)}"
+        f"colour map {name!r} for a label overlay is neither an existing ITK-SNAP or "
+        "FreeSurfer label file nor a label colour map name; use one of: "
+        f"{', '.join(LABEL_COLOUR_MAP_NAMES)}"
     )
 
 
-def read_label_description_file(path: str) -> dict[int, RGB]:
-    """Read an ITK-SNAP label description file into a map from label value to R, G, B."""
-    colours: dict[int, RGB] = {}
+@dataclass(frozen=True)
+class LabelFileLine:
+    """One data line of a label colour map file: its line number, index and colour."""
+
+    number: int
+    index: int
+    colour: RGB
+
+
+def read_label_file(path: str) -> list[LabelFileLine]:
+    """Read an ITK-SNAP label description file or a FreeSurfer colour table, whichever its
+    first data line is, into its data lines in file order."""
+
+    def fail(number: int, problem: str) -> OchreError:
+        return OchreError(
+            f"label colour map {path} line {number} {problem}; expected, all in one format, "
+            f"{_LABEL_FILE_LAYOUTS}, with R, G, B from 0 to 255"
+        )
+
+    entries = []
+    pattern = None
     for number, line in _data_lines(path, "label colour map"):
-        match = _LABEL_LINE.match(line)
-        rgb = (int(match["r"]), int(match["g"]), int(match["b"])) if match else None
-        if rgb is None or max(rgb) > 255:
+        if pattern is None:
+            pattern = next((p for p in _LABEL_FILE_FORMATS.values() if p.match(line)), None)
+            if pattern is None:
+                raise fail(number, "is in neither label file format")
+            first_number = number
+        match = pattern.match(line)
+        if match is None:
+            name = next(n for n, p in _LABEL_FILE_FORMATS.items() if p is pattern)
+            raise fail(number, f"is not in the {name} format of line {first_number}")
+        colour = (int(match["r"]), int(match["g"]), int(match["b"]))
+        if max(colour) > 255:
+            raise fail(number, "has a colour above 255")
+        entries.append(LabelFileLine(number, int(match["index"]), colour))
+    return entries
+
+
+def keyed_label_colour_map(path: str, lines: list[LabelFileLine]) -> dict[int, RGB]:
+    """A label file's lines as a keyed label colour map: index to colour, each index once."""
+    colours: dict[int, RGB] = {}
+    line_of: dict[int, int] = {}
+    for line in lines:
+        if line.index in colours:
             raise OchreError(
-                f"label colour map {path} line {number} is not an ITK-SNAP label description: "
-                'expected index, R, G, B (0-255), alpha, visibility, mesh visibility, "name"'
+                f"label colour map {path} gives index {line.index} twice, on lines "
+                f"{line_of[line.index]} and {line.number}"
             )
-        colours[int(match["index"])] = rgb
+        colours[line.index] = line.colour
+        line_of[line.index] = line.number
     return colours
 
 
@@ -259,14 +310,15 @@ def label_colours(
     labels: sitk.Image, opacity: float, colour_map: str | None
 ) -> tuple[OverlayColours, list[int]]:
     """Colour a label overlay: with ITK-SNAP's default label colours when colour_map is None;
-    as an ITK-SNAP label description file when colour_map names an existing file; otherwise
+    as a keyed label colour map when colour_map names an existing label file; otherwise
     with the named cyclic label colour map.
 
-    Also returns the non-zero label values present but missing from a label description file
+    Also returns the non-zero label values present but missing from a label file
     (drawn transparent); always empty for a named colour map.
     """
     if colour_map is not None and Path(colour_map).is_file():
-        return user_label_colours(labels, opacity, read_label_description_file(colour_map))
+        colours = keyed_label_colour_map(colour_map, read_label_file(colour_map))
+        return user_label_colours(labels, opacity, colours)
     colours = named_label_colour_map("itksnap" if colour_map is None else colour_map)
     return cyclic_label_colours(labels, opacity, colours), []
 

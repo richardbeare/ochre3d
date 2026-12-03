@@ -194,6 +194,62 @@ def test_unparseable_label_colour_map_line_is_rejected_naming_the_file(
     assert_fails(capsys, argv, out, str(cmap), "line 2")
 
 
+ITKSNAP_LINE = '    1   255    0    0        1  1  1    "Red"\n'
+FREESURFER_LINE = "1   Red   255 0 0 0\n"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param([ITKSNAP_LINE, "2   Green   0 255 0 0\n"], id="itk-snap-then-freesurfer"),
+        pytest.param([FREESURFER_LINE, ITKSNAP_LINE], id="freesurfer-then-itk-snap"),
+    ],
+)
+def test_label_file_mixing_formats_is_rejected_naming_the_line_and_both_layouts(
+    tmp_path, base, seg, out, capsys, lines
+):
+    cmap = tmp_path / "labels.txt"
+    cmap.write_text("# comment\n" + "".join(lines))
+    argv = [base, "--label", seg, "--cmap", str(cmap), "-o", str(out)]
+    assert_fails(capsys, argv, out, str(cmap), "line 3", "ITK-SNAP", "FreeSurfer")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("1   Red   256 0 0 0\n", id="colour-above-255"),
+        pytest.param("1   Red   255 0 0\n", id="too-few-columns"),
+        pytest.param("1   Red   255 0 0 0 7\n", id="too-many-columns"),
+        pytest.param("1   Red   255 x 0 0\n", id="not-a-number"),
+    ],
+)
+def test_unparseable_freesurfer_line_is_rejected_naming_the_file(
+    tmp_path, base, seg, out, capsys, line
+):
+    cmap = tmp_path / "lut.txt"
+    cmap.write_text("# comment\n" + line)
+    argv = [base, "--label", seg, "--cmap", str(cmap), "-o", str(out)]
+    assert_fails(capsys, argv, out, str(cmap), "line 2")
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param(
+            [ITKSNAP_LINE, '    1     0  255    0        1  1  1    "Green"\n'], id="itk-snap"
+        ),
+        pytest.param([FREESURFER_LINE, "1   Green   0 255 0 0\n"], id="freesurfer"),
+    ],
+)
+def test_label_file_repeating_an_index_is_rejected_naming_both_lines(
+    tmp_path, base, seg, out, capsys, lines
+):
+    cmap = tmp_path / "labels.txt"
+    cmap.write_text("# comment\n" + "".join(lines))
+    argv = [base, "--label", seg, "--cmap", str(cmap), "-o", str(out)]
+    assert_fails(capsys, argv, out, str(cmap), "index 1", "lines 2 and 3")
+
+
 def test_cmap_before_any_overlay_is_an_error(base, seg, out, capsys):
     argv = [base, "--cmap", "labels.txt", "--label", seg, "-o", str(out)]
     assert_fails(capsys, argv, out, "--cmap")
@@ -208,7 +264,8 @@ def test_help_describes_cmap_for_label_overlays(capsys):
     assert main(["--help"]) == 0
     text = capsys.readouterr().out
     assert "--cmap CMAP" in text
-    assert "ITK-SNAP label" in text
+    assert "ITK-SNAP label description file" in text
+    assert "FreeSurfer colour table" in text
     for name in LABEL_COLOUR_MAP_NAMES:
         assert name in text
 
