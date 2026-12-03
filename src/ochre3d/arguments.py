@@ -20,7 +20,8 @@ from ochre3d.render import ClipMode
 _HELP_TEMPLATE = """\
 usage: ochre3d BASE [--window LOW HIGH]
                [{--label PATH | --intensity PATH} [--cmap CMAP] [--cycle] [--opacity A]
-                [--clip PATH] [--clip-labels V [V ...]] [--clip-mode {inside,outside}]]...
+                [--clip PATH] [--clip-labels V [V ...]]
+                [--clip-mode {inside,outside}]]...
                -o OUTPUT
 
 Composite 3D images into an 8-bit RGB colour volume viewable in ITK-SNAP.
@@ -50,8 +51,8 @@ overlay options (apply to the overlay just before them, at most once each):
                     For a label overlay: a cyclic colour map name, or, if CMAP names an
                     existing file, a label file. Label 0 is always transparent.
                     A cyclic colour map is a list of colours: label 1 takes the first,
-                    label 2 the second, and so on, starting again from the first when the
-                    list runs out. Default: itksnap (ITK-SNAP's default label colours).
+                    label 2 the second, and so on, starting again from the first when
+                    the list runs out. Default: itksnap (ITK-SNAP's default colours).
                     matplotlib's qualitative maps:
                     {matplotlib_names}
                     ggsci's palettes (each also as family_variant, such as npg_nrc):
@@ -65,12 +66,12 @@ overlay options (apply to the overlay just before them, at most once each):
                     once. Labels the file doesn't list are transparent, with a warning
                     naming them. With --cycle, the file is a cyclic colour map instead.
                     For an intensity overlay: any matplotlib colour map name, such as
-                    {suggested}; or, if CMAP names an existing file, a colour-stop
-                    file. Default: hot.
+                    {suggested}; or, if CMAP names an existing
+                    file, a colour-stop file. Default: hot.
                     A colour-stop file has one stop per line, "position R G B", every
-                    value from 0 to 1, positions strictly increasing from 0 to 1; colours are
-                    interpolated linearly between stops. Lines starting with # and blank
-                    lines are ignored.
+                    value from 0 to 1, positions strictly increasing from 0 to 1;
+                    colours are interpolated linearly between stops. Lines starting
+                    with # and blank lines are ignored.
   --cycle           for a label overlay whose --cmap is a label file: use the file's
                     colours in line order as a cyclic colour map. Lines with index 0
                     are skipped and the other indices are ignored, so label 1 takes the
@@ -83,8 +84,9 @@ overlay options (apply to the overlay just before them, at most once each):
                     the clip mask's region is the voxels with these values. Default: its
                     non-zero voxels. Needs --clip.
   --clip-mode {inside,outside}
-                    inside (Duff-Porter In) keeps the overlay only in the region; outside
-                    (Duff-Porter Out) keeps it only outside. Default: inside. Needs --clip.
+                    inside (Duff-Porter In) keeps the overlay only in the region;
+                    outside (Duff-Porter Out) keeps it only outside. Default: inside.
+                    Needs --clip.
 
 output:
   -o OUTPUT         colour volume to write; the format follows the file extension
