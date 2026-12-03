@@ -99,3 +99,25 @@ def test_matplotlib_is_imported_only_for_a_matplotlib_name(image_file, tmp_path,
         [sys.executable, "-c", script], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == str(imported)
+
+
+def test_recorded_matplotlib_colour_counts_match_matplotlib():
+    import matplotlib
+
+    from ochre3d.colour_maps import MATPLOTLIB_LABEL_COLOUR_MAPS
+
+    assert list(MATPLOTLIB_LABEL_COLOUR_MAPS) == QUALITATIVE
+    for name, count in MATPLOTLIB_LABEL_COLOUR_MAPS.items():
+        assert count == len(matplotlib.colormaps[name].colors), name
+
+
+def test_help_does_not_import_matplotlib():
+    script = (
+        "import sys, contextlib, io; from ochre3d.cli import main\n"
+        "with contextlib.redirect_stdout(io.StringIO()): assert main(['--help']) == 0\n"
+        "print('matplotlib' in sys.modules)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "False"

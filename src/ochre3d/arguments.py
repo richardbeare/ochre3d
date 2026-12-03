@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from typing import ClassVar, get_args
 
 from ochre3d.colour_maps import (
+    GGSCI_LABEL_COLOUR_MAPS,
     GGSCI_LISTED_NAMES,
+    ITKSNAP_LABEL_COLOURS,
     MATPLOTLIB_LABEL_COLOUR_MAPS,
     SUGGESTED_INTENSITY_COLOUR_MAPS,
 )
@@ -52,8 +54,9 @@ overlay options (apply to the overlay just before them, at most once each):
                     existing file, a label file. Label 0 is always transparent.
                     A cyclic colour map is a list of colours: label 1 takes the first,
                     label 2 the second, and so on, starting again from the first when
-                    the list runs out. Default: itksnap (ITK-SNAP's default colours).
-                    matplotlib's qualitative maps:
+                    the list runs out, so with n colours, labels n apart share a colour.
+                    Default: itksnap (ITK-SNAP's {itksnap_count} default colours).
+                    Number of colours in brackets. matplotlib's qualitative maps:
                     {matplotlib_names}
                     ggsci's palettes (each also as family_variant, such as npg_nrc):
                     {ggsci_names}
@@ -96,6 +99,7 @@ output:
 
 
 _HELP_INDENT = " " * 20
+_NO_BREAK = "\N{NO-BREAK SPACE}"  # textwrap doesn't break here
 
 
 def _name_list(names: tuple[str, ...]) -> str:
@@ -104,13 +108,24 @@ def _name_list(names: tuple[str, ...]) -> str:
     wrapped = textwrap.fill(
         ", ".join(names), width=88, initial_indent=_HELP_INDENT, subsequent_indent=_HELP_INDENT
     )
-    return wrapped.removeprefix(_HELP_INDENT)  # the template already indents the first line
+    # the template already indents the first line; a name's non-breaking spaces kept it whole
+    return wrapped.removeprefix(_HELP_INDENT).replace(_NO_BREAK, " ")
+
+
+def _counted(counts: dict[str, int]) -> tuple[str, ...]:
+    """Each name followed by its number of colours in brackets, such as "tab10 (10)", never
+    wrapped between the two."""
+    return tuple(f"{name}{_NO_BREAK}({count})" for name, count in counts.items())
 
 
 HELP = (
     _HELP_TEMPLATE.replace("{suggested}", ", ".join(SUGGESTED_INTENSITY_COLOUR_MAPS))
-    .replace("{matplotlib_names}", _name_list(MATPLOTLIB_LABEL_COLOUR_MAPS))
-    .replace("{ggsci_names}", _name_list(GGSCI_LISTED_NAMES))
+    .replace("{itksnap_count}", str(len(ITKSNAP_LABEL_COLOURS)))
+    .replace("{matplotlib_names}", _name_list(_counted(MATPLOTLIB_LABEL_COLOUR_MAPS)))
+    .replace(
+        "{ggsci_names}",
+        _name_list(_counted({n: len(GGSCI_LABEL_COLOUR_MAPS[n]) for n in GGSCI_LISTED_NAMES})),
+    )
 )
 
 

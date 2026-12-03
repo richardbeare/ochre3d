@@ -438,3 +438,14 @@ def test_help_describes_clipping_options(capsys):
     assert "--clip-mode {inside,outside}" in text
     assert "--clip-labels V [V ...]" in text
     assert "never drawn" in text
+
+
+def test_help_gives_each_label_colour_map_name_its_number_of_colours(capsys):
+    assert main(["--help"]) == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "ITK-SNAP's 130 default colours" in text
+    for entry in ["tab10 (10)", "Set1 (9)", "Dark2 (8)", "npg (10)", "igv_default (51)"]:
+        assert entry in text
+    assert "igv_alternating (2)" in text
+    assert "Number of colours in brackets" in text
+    assert "labels n apart share a colour" in text

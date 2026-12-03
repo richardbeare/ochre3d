@@ -173,20 +173,22 @@ ITKSNAP_LABEL_COLOURS = (
 
 # matplotlib's qualitative colour maps: lists of distinct colours, so they can be cyclic label
 # colour maps. Its other maps vary smoothly, giving neighbouring labels near-identical colours.
-MATPLOTLIB_LABEL_COLOUR_MAPS = (
-    "tab10",
-    "tab20",
-    "tab20b",
-    "tab20c",
-    "Set1",
-    "Set2",
-    "Set3",
-    "Pastel1",
-    "Pastel2",
-    "Paired",
-    "Accent",
-    "Dark2",
-)
+# Each name maps to its number of colours, recorded here so --help needn't import matplotlib;
+# a test checks the counts against matplotlib.
+MATPLOTLIB_LABEL_COLOUR_MAPS: dict[str, int] = {
+    "tab10": 10,
+    "tab20": 20,
+    "tab20b": 20,
+    "tab20c": 20,
+    "Set1": 9,
+    "Set2": 8,
+    "Set3": 12,
+    "Pastel1": 9,
+    "Pastel2": 8,
+    "Paired": 12,
+    "Accent": 8,
+    "Dark2": 8,
+}
 
 # ggsci's palettes by name: family_variant always, and the bare family name when the family
 # has only one variant.
