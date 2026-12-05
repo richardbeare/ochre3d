@@ -5,12 +5,15 @@ import sys
 import SimpleITK as sitk
 
 from ochre3d.arguments import Clip, Help, IntensityOverlay, Overlay, parse
-from ochre3d.colour_maps import intensity_colours, label_colours
+from ochre3d.colour_maps import intensity_colours, label_colours, present_labels
 from ochre3d.errors import OchreError
 from ochre3d.images import (
     check_same_grid,
     label_values,
+    on_same_grid,
+    overlaps,
     read_scalar_volume,
+    resample_nearest,
     whole_number_values,
     write_colour_volume,
 )
@@ -57,6 +60,24 @@ def _read_on_base_grid(path: str, role: str, base: sitk.Image) -> sitk.Image:
     return image
 
 
+def _read_label_overlay(
+    path: str, role: str, base: sitk.Image
+) -> tuple[sitk.Image, list[int] | None]:
+    """Read and check a label overlay, and carry it onto the base image's grid, resampling
+    it by nearest neighbour when its grid differs. When resampled, also returns the non-zero
+    labels of the image as read (resampling may drop some); otherwise None."""
+    image = read_scalar_volume(path, role)
+    same_grid = on_same_grid(image, base)
+    if not same_grid and not overlaps(image, base):
+        raise OchreError(f"{role} {path} does not overlap the base image")
+    labels = label_values(image, path, role)
+    if same_grid:
+        labels.CopyInformation(base)
+        return labels, None
+    _note(f"resampling {role} {path} onto the base image's grid")
+    return resample_nearest(labels, base), present_labels(labels)
+
+
 def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
     """The clip mask's region as Float32, 1 inside and 0 outside: its voxels with the chosen
     label values, or else its non-zero voxels."""
@@ -73,11 +94,13 @@ def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
 
 def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
-    image = _read_on_base_grid(overlay.path, role, base)
     if isinstance(overlay, IntensityOverlay):
+        image = _read_on_base_grid(overlay.path, role, base)
         return intensity_colours(image, overlay.opacity, overlay.colour_map)
-    labels = label_values(image, overlay.path, role)
-    colours, missing = label_colours(labels, overlay.opacity, overlay.colour_map, overlay.cycle)
+    labels, present = _read_label_overlay(overlay.path, role, base)
+    colours, missing = label_colours(
+        labels, overlay.opacity, overlay.colour_map, overlay.cycle, present
+    )
     if missing:
         listed = ", ".join(str(v) for v in missing)
         _warn(
@@ -85,6 +108,10 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
             f"drawn transparent: {listed}"
         )
     return colours
+
+
+def _note(message: str) -> None:
+    print(f"ochre3d: note: {message}", file=sys.stderr)
 
 
 def _warn(message: str) -> None:

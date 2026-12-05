@@ -322,19 +322,29 @@ def keyed_label_colour_map(path: str, lines: list[LabelFileLine]) -> dict[int, R
     return colours
 
 
+def present_labels(labels: sitk.Image) -> list[int]:
+    """The non-zero label values present in an Int64 label image, in ascending order."""
+    # LabelStatistics, not LabelShapeStatistics, which also measures each label's shape and
+    # is about ten times slower.
+    statistics = sitk.LabelStatisticsImageFilter()
+    statistics.Execute(labels, labels)
+    return sorted(int(v) for v in statistics.GetLabels() if v != 0)
+
+
 def user_label_colours(
-    labels: sitk.Image, opacity: float, colour_map: dict[int, RGB]
+    labels: sitk.Image,
+    opacity: float,
+    colour_map: dict[int, RGB],
+    present: list[int] | None = None,
 ) -> tuple[OverlayColours, list[int]]:
     """Colour an Int64 label image from a user colour map.
 
     Label 0 and labels the map doesn't list are transparent. Also returns the non-zero label
-    values present in the image but missing from the map.
+    values present but missing from the map. present, when given, names the labels to
+    report (those of the image before resampling); it must include every label in labels.
     """
-    # LabelStatistics, not LabelShapeStatistics, which also measures each label's shape and
-    # is about ten times slower.
-    present_labels = sitk.LabelStatisticsImageFilter()
-    present_labels.Execute(labels, labels)
-    present = sorted(int(v) for v in present_labels.GetLabels() if v != 0)
+    if present is None:
+        present = present_labels(labels)
     missing = [v for v in present if v not in colour_map]
 
     # ChangeLabel leaves values it isn't given unchanged, so every present label is mapped,
@@ -350,7 +360,11 @@ def user_label_colours(
 
 
 def label_colours(
-    labels: sitk.Image, opacity: float, colour_map: str | None, cycle: bool = False
+    labels: sitk.Image,
+    opacity: float,
+    colour_map: str | None,
+    cycle: bool = False,
+    present: list[int] | None = None,
 ) -> tuple[OverlayColours, list[int]]:
     """Colour a label overlay: with ITK-SNAP's default label colours when colour_map is None;
     as a keyed label colour map when colour_map names an existing label file; otherwise
@@ -358,7 +372,8 @@ def label_colours(
     as a cyclic label colour map in line order.
 
     Also returns the non-zero label values present but missing from a label file
-    (drawn transparent); always empty for a named colour map.
+    (drawn transparent); always empty for a named colour map. present, when given, names
+    the labels to report instead of those in labels (see user_label_colours).
     """
     is_file = colour_map is not None and Path(colour_map).is_file()
     if cycle:
@@ -370,7 +385,7 @@ def label_colours(
         return cyclic_label_colours(labels, opacity, colours), []
     if is_file:
         colours = keyed_label_colour_map(colour_map, read_label_file(colour_map))
-        return user_label_colours(labels, opacity, colours)
+        return user_label_colours(labels, opacity, colours, present)
     colours = named_label_colour_map("itksnap" if colour_map is None else colour_map)
     return cyclic_label_colours(labels, opacity, colours), []
 

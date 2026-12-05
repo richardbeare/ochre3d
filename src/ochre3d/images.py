@@ -29,6 +29,32 @@ def read_scalar_volume(path: str, role: str) -> sitk.Image:
     return image
 
 
+def on_same_grid(image: sitk.Image, base: sitk.Image) -> bool:
+    """Whether image has the base image's size, and its spacing, origin and direction within
+    the grid tolerance."""
+    return image.GetSize() == base.GetSize() and all(
+        math.isclose(a, b, rel_tol=GRID_TOLERANCE, abs_tol=GRID_TOLERANCE)
+        for get in (sitk.Image.GetSpacing, sitk.Image.GetOrigin, sitk.Image.GetDirection)
+        for a, b in zip(get(image), get(base), strict=True)
+    )
+
+
+def resample_nearest(image: sitk.Image, base: sitk.Image) -> sitk.Image:
+    """The image carried onto the base image's grid by physical position, nearest neighbour,
+    0 outside its extent."""
+    return sitk.Resample(
+        image, base, sitk.Transform(), sitk.sitkNearestNeighbor, 0, image.GetPixelID()
+    )
+
+
+def overlaps(image: sitk.Image, base: sitk.Image) -> bool:
+    """Whether any base image voxel centre lies within the image's extent (its voxel centres
+    plus or minus half a voxel along each axis)."""
+    ones = sitk.Image(image.GetSize(), sitk.sitkUInt8) + 1
+    ones.CopyInformation(image)
+    return _maximum(resample_nearest(ones, base)) > 0
+
+
 def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -> None:
     """Fail naming the file and property unless image lies on the base image's grid."""
     if image.GetSize() != base.GetSize():

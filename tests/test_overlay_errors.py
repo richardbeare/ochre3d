@@ -44,23 +44,6 @@ def test_label_image_with_nan_is_rejected_naming_it(image_file, base, out, capsy
     assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg, "whole-number")
 
 
-@pytest.mark.parametrize(
-    "grid, property_name",
-    [
-        ({"shape": (2, 2, 3)}, "size"),
-        ({"spacing": (1.0, 1.0, 1.1)}, "spacing"),
-        ({"origin": (0.0, 0.5, 0.0)}, "origin"),
-        ({"direction": (-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0)}, "direction"),
-    ],
-)
-def test_overlay_off_the_base_image_grid_is_rejected_naming_file_and_property(
-    image_file, base, out, capsys, grid, property_name
-):
-    shape = grid.pop("shape", (2, 2, 2))
-    seg = image_file("seg.nii.gz", np.zeros(shape, np.uint8), **grid)
-    assert_fails(capsys, [base, "--label", seg, "-o", str(out)], out, seg, property_name)
-
-
 def test_overlay_grid_within_tolerance_is_accepted(image_file, base, out):
     seg = image_file(
         "seg.nii.gz",

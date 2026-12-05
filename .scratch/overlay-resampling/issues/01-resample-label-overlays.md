@@ -4,10 +4,17 @@
 
 **Status:** ready-for-agent
 
-- [ ] Label overlay with different spacing, origin, direction or size is resampled by nearest neighbour; colour volume stays on the base image's grid
-- [ ] Note `ochre3d: note: resampling label overlay <path> onto the base image's grid` printed once; no note within the 1e-5 tolerance
-- [ ] Base voxels outside the overlay's extent show the base image unchanged
-- [ ] No-overlap error names role and path
-- [ ] Whole-number, non-negative and missing-from-colour-map checks run on the original image
-- [ ] `--help` describes resampling instead of requiring the base image's grid; lines within 88 characters
-- [ ] Grid-mismatch rejection tests for label overlays replaced
+- [x] Label overlay with different spacing, origin, direction or size is resampled by nearest neighbour; colour volume stays on the base image's grid
+- [x] Note `ochre3d: note: resampling label overlay <path> onto the base image's grid` printed once; no note within the 1e-5 tolerance
+- [x] Base voxels outside the overlay's extent show the base image unchanged
+- [x] No-overlap error names role and path
+- [x] Whole-number, non-negative and missing-from-colour-map checks run on the original image
+- [x] `--help` describes resampling instead of requiring the base image's grid; lines within 88 characters
+- [x] Grid-mismatch rejection tests for label overlays replaced
+
+## Comments
+
+- Implemented test-first through the `ochre3d` command (`tests/test_resampling.py`). Intensity overlays and clip masks keep the grid-mismatch error until 02 and 03, and `--help` says only label overlays are resampled; 02 and 03 widen it.
+- The no-overlap check runs before the value checks, and the note is printed only after both pass, so a failing run prints only the error.
+- For the missing-from-colour-map warning, the labels of the image as read are passed to `label_colours` as `present` only when the overlay is resampled, so overlays already on the base image's grid don't pay for an extra label-statistics pass. 04 can compare that list with the resampled labels.
+- The flipped-direction test passed as soon as it was written (`Resample` maps by physical position); it guards against index-based mapping.
