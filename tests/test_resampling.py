@@ -299,3 +299,54 @@ def test_base_voxels_outside_a_clip_masks_extent_are_outside_its_region(
     assert main([*argv, "--clip-mode", mode, "-o", str(out)]) == 0
 
     assert rgb(out)[2, 2].tolist() == [RED if shown else BLACK for shown in shown_at_x]
+
+
+def test_labels_lost_in_resampling_are_named_in_a_warning(image_file, base, out, capsys):
+    # finer_overlay keeps label 1 where the base samples it; 12 at x = 1 and 7 at y = 1
+    # are never sampled.
+    labels = finer_overlay(np.uint8, 12)
+    labels[0, 1, 0] = 7
+    seg = image_file("seg.nii.gz", labels, spacing=(0.5, 0.5, 0.5))
+
+    assert main([base, "--label", seg, "-o", str(out)]) == 0
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"ochre3d: note: resampling label overlay {seg} onto the base image's grid",
+        f"ochre3d: warning: label overlay {seg} loses labels in resampling onto the base "
+        "image's grid: 7, 12",
+    ]
+
+
+def test_chosen_clip_labels_lost_in_resampling_are_named_in_a_warning(
+    image_file, base, red_everywhere, out, capsys
+):
+    # Label 1 is sampled; 5 (at x = 1) and 6 (at y = 1) are not. 6 isn't chosen, and 9 is
+    # chosen but was never in the clip mask, so only 5 is lost.
+    mask = finer_overlay(np.uint8, 5)
+    mask[0, 1, 0] = 6
+    clip_mask = image_file("clip_mask.nii.gz", mask, spacing=(0.5, 0.5, 0.5))
+    argv = [base, "--label", red_everywhere, "--clip", clip_mask, "--clip-labels", "1", "5"]
+
+    assert main([*argv, "9", "-o", str(out)]) == 0
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"ochre3d: note: resampling clip mask {clip_mask} onto the base image's grid",
+        f"ochre3d: warning: clip mask {clip_mask} loses labels in resampling onto the base "
+        "image's grid: 5",
+    ]
+
+
+def test_clip_mask_whose_non_zero_region_is_lost_in_resampling_gets_a_warning(
+    image_file, base, red_everywhere, out, capsys
+):
+    mask = np.zeros((8, 8, 8), np.uint8)
+    mask[0, 0, 1] = 1  # never sampled by the base image
+    clip_mask = image_file("clip_mask.nii.gz", mask, spacing=(0.5, 0.5, 0.5))
+
+    assert main([base, "--label", red_everywhere, "--clip", clip_mask, "-o", str(out)]) == 0
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"ochre3d: note: resampling clip mask {clip_mask} onto the base image's grid",
+        f"ochre3d: warning: clip mask {clip_mask} loses its non-zero region in resampling onto "
+        "the base image's grid",
+    ]

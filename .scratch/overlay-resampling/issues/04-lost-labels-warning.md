@@ -6,6 +6,13 @@
 
 **Status:** ready-for-agent
 
-- [ ] Warning lists lost non-zero labels of a label overlay, in ascending order
-- [ ] Clip mask: warning for lost chosen values, and for a non-zero region that disappears
-- [ ] No warning when nothing is lost or when no resampling happened
+- [x] Warning lists lost non-zero labels of a label overlay, in ascending order
+- [x] Clip mask: warning for lost chosen values, and for a non-zero region that disappears
+- [x] No warning when nothing is lost or when no resampling happened
+
+## Comments
+
+- Implemented test-first through the `ochre3d` command (`tests/test_resampling.py`). The "no warning" item is covered by the existing note tests, which assert the whole of stderr, and by the within-tolerance test, which asserts it is empty.
+- The spec didn't word the warning for a clip mask without `--clip-labels`; it is `clip mask <path> loses its non-zero region in resampling onto the base image's grid`.
+- A chosen clip label counts as lost only if it was in the clip mask as read, and is judged within the clip mask's extent, so a chosen 0 that survives only in the zero fill beyond the extent is reported as lost. Duplicate `--clip-labels` values are named once.
+- A lost label that is also missing from the colour map gets both warnings: the lost-labels one first, then the missing-from-colour-map one.

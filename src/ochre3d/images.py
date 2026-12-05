@@ -64,7 +64,12 @@ def coverage(image: sitk.Image, base: sitk.Image) -> sitk.Image:
 
 def overlaps(image: sitk.Image, base: sitk.Image) -> bool:
     """Whether any of the base image's voxel centres lies within the image's extent."""
-    return _maximum(coverage(image, base)) > 0
+    return any_voxel(coverage(image, base))
+
+
+def any_voxel(mask: sitk.Image) -> bool:
+    """Whether any voxel of the image is non-zero."""
+    return _maximum(mask) > 0
 
 
 def whole_number_values(image: sitk.Image, path: str, role: str) -> sitk.Image:

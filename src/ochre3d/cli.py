@@ -8,6 +8,7 @@ from ochre3d.arguments import Clip, Help, IntensityOverlay, Overlay, parse
 from ochre3d.colour_maps import intensity_colours, label_colours, present_labels
 from ochre3d.errors import OchreError
 from ochre3d.images import (
+    any_voxel,
     coverage,
     label_values,
     on_same_grid,
@@ -62,7 +63,10 @@ def _read_label_overlay(
         labels.CopyInformation(base)
         return labels, None
     _note_resampling(path, role)
-    return resample_nearest(labels, base), present_labels(labels)
+    resampled = resample_nearest(labels, base)
+    present = present_labels(labels)
+    _warn_lost(path, role, sorted(set(present) - set(present_labels(resampled))))
+    return resampled, present
 
 
 def _read_intensity_overlay(path: str, role: str, base: sitk.Image) -> sitk.Image:
@@ -96,22 +100,35 @@ def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
     role = "clip mask"
     image = read_scalar_volume(clip.path, role)
     resample = _needs_resampling(image, clip.path, role, base)
-    values = whole_number_values(image, clip.path, role)
+    original = whole_number_values(image, clip.path, role)
     if resample:
         _note_resampling(clip.path, role)
-        values = resample_nearest(values, base)
+        values = resample_nearest(original, base)
+        # Resampling fills voxels beyond the clip mask's extent with 0, which may be a chosen
+        # label: those voxels are outside its region all the same. (They are never non-zero,
+        # so the default region needs no such restriction.)
+        extent = coverage(image, base)
     else:
-        values.CopyInformation(base)
+        original.CopyInformation(base)
+        values = original
     if clip.labels is None:
         region = values != 0
+        if resample and any_voxel(original != 0) and not any_voxel(region):
+            _warn(
+                f"{role} {clip.path} loses its non-zero region in resampling onto the base "
+                "image's grid"
+            )
     else:
         region = values != values  # all 0
+        lost = []
         for label in clip.labels:
-            region = region | (values == label)
-    if resample:
-        # Resampling fills voxels beyond the clip mask's extent with 0, which may be a chosen
-        # label: those voxels are outside its region all the same.
-        region = region & coverage(image, base)
+            chosen = values == label
+            if resample:
+                chosen = chosen & extent
+                if any_voxel(original == label) and not any_voxel(chosen):
+                    lost.append(label)
+            region = region | chosen
+        _warn_lost(clip.path, role, sorted(set(lost)))
     return sitk.Cast(region, sitk.sitkFloat32)
 
 
@@ -131,6 +148,12 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
             f"drawn transparent: {listed}"
         )
     return colours
+
+
+def _warn_lost(path: str, role: str, lost: list[int]) -> None:
+    if lost:
+        listed = ", ".join(str(v) for v in lost)
+        _warn(f"{role} {path} loses labels in resampling onto the base image's grid: {listed}")
 
 
 def _note(message: str) -> None:
