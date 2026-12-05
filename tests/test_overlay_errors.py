@@ -1,4 +1,4 @@
-"""Overlay errors: bad overlay images, grid mismatches and misplaced or repeated options."""
+"""Overlay errors: bad overlay images and misplaced or repeated options."""
 
 import numpy as np
 import pytest
@@ -337,16 +337,6 @@ def test_clip_mask_with_fractional_values_is_rejected_naming_it(image_file, base
     clip_mask = image_file("clip_mask.nii.gz", voxels([1, 0.5, 0, 0, 0, 0, 0, 0]))
     argv = [base, "--label", seg, "--clip", clip_mask, "-o", str(out)]
     assert_fails(capsys, argv, out, clip_mask, "clip mask", "whole-number")
-
-
-def test_clip_mask_off_the_base_image_grid_is_rejected_naming_it(
-    image_file, base, seg, out, capsys
-):
-    clip_mask = image_file(
-        "clip_mask.nii.gz", np.zeros((2, 2, 2), np.uint8), spacing=(2.0, 1.0, 1.0)
-    )
-    argv = [base, "--label", seg, "--clip", clip_mask, "-o", str(out)]
-    assert_fails(capsys, argv, out, clip_mask, "clip mask", "spacing")
 
 
 def test_missing_clip_mask_is_rejected_naming_it(tmp_path, base, seg, out, capsys):

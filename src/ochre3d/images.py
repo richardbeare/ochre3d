@@ -53,34 +53,18 @@ def resample_linear(image: sitk.Image, base: sitk.Image) -> sitk.Image:
     return sitk.Resample(image, base, sitk.Transform(), sitk.sitkLinear, 0, sitk.sitkFloat32)
 
 
-def overlaps(image: sitk.Image, base: sitk.Image) -> bool:
-    """Whether any base image voxel centre lies within the image's extent (its voxel centres
-    plus or minus half a voxel along each axis)."""
+def coverage(image: sitk.Image, base: sitk.Image) -> sitk.Image:
+    """A UInt8 image on the base image's grid: 1 where the base image's voxel centres lie
+    within the image's extent (its voxel centres plus or minus half a voxel along each
+    axis), 0 elsewhere."""
     ones = sitk.Image(image.GetSize(), sitk.sitkUInt8) + 1
     ones.CopyInformation(image)
-    return _maximum(resample_nearest(ones, base)) > 0
+    return resample_nearest(ones, base)
 
 
-def check_same_grid(image: sitk.Image, base: sitk.Image, path: str, role: str) -> None:
-    """Fail naming the file and property unless image lies on the base image's grid."""
-    if image.GetSize() != base.GetSize():
-        raise OchreError(
-            f"{role} {path} does not match the base image's size: "
-            f"{image.GetSize()} versus {base.GetSize()}"
-        )
-    for name, get in (
-        ("spacing", sitk.Image.GetSpacing),
-        ("origin", sitk.Image.GetOrigin),
-        ("direction", sitk.Image.GetDirection),
-    ):
-        if not all(
-            math.isclose(a, b, rel_tol=GRID_TOLERANCE, abs_tol=GRID_TOLERANCE)
-            for a, b in zip(get(image), get(base), strict=True)
-        ):
-            raise OchreError(
-                f"{role} {path} does not match the base image's {name}: "
-                f"{_for_message(get(image))} versus {_for_message(get(base))}"
-            )
+def overlaps(image: sitk.Image, base: sitk.Image) -> bool:
+    """Whether any of the base image's voxel centres lies within the image's extent."""
+    return _maximum(coverage(image, base)) > 0
 
 
 def whole_number_values(image: sitk.Image, path: str, role: str) -> sitk.Image:
@@ -131,7 +115,3 @@ def write_colour_volume(colour: sitk.Image, path: str) -> None:
     except RuntimeError:
         Path(path).unlink(missing_ok=True)
         raise OchreError(f"cannot write colour volume {path}") from None
-
-
-def _for_message(values: tuple[float, ...]) -> tuple[float, ...]:
-    return tuple(round(v, 6) for v in values)

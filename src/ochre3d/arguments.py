@@ -40,10 +40,11 @@ base image:
                     black, at or above HIGH are white, linear in between. LOW must be
                     below HIGH. Default: the base image's minimum to maximum.
 
-overlays (each a 3D image, assumed already registered with the base image). An overlay
-on a different grid is resampled onto the base image's grid, with a note: label overlays
-by nearest neighbour, intensity overlays linearly. Voxels outside an overlay's extent
-are transparent.
+overlays (each a 3D image, assumed already registered with the base image, as are clip
+masks). An overlay or clip mask on a different grid is resampled onto the base image's
+grid, with a note: label overlays and clip masks by nearest neighbour, intensity
+overlays linearly. Outside an overlay's extent it is transparent; outside a clip mask's
+extent is outside its region.
   --label PATH      add a label overlay: a segmentation or binary mask with whole-number
                     values. Label 0 is transparent; other labels take ITK-SNAP's default
                     label colours unless --cmap is given.
@@ -83,9 +84,9 @@ overlay options (apply to the overlay just before them, at most once each):
                     are skipped and the other indices are ignored, so label 1 takes the
                     first remaining line's colour, label 2 the next, and so on.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
-  --clip PATH       clip the overlay to a clip mask: a whole-number image on the base
-                    image's grid that limits where the overlay shows and is never drawn.
-                    It may be the same file as another overlay.
+  --clip PATH       clip the overlay to a clip mask: a whole-number image that limits
+                    where the overlay shows and is never drawn. It may be the same file
+                    as another overlay.
   --clip-labels V [V ...]
                     the clip mask's region is the voxels with these values. Default: its
                     non-zero voxels. Needs --clip.

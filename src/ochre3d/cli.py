@@ -8,7 +8,7 @@ from ochre3d.arguments import Clip, Help, IntensityOverlay, Overlay, parse
 from ochre3d.colour_maps import intensity_colours, label_colours, present_labels
 from ochre3d.errors import OchreError
 from ochre3d.images import (
-    check_same_grid,
+    coverage,
     label_values,
     on_same_grid,
     overlaps,
@@ -47,18 +47,6 @@ def _load_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     if overlay.clip is None:
         return colours
     return colours.clipped(_clip_region(overlay.clip, base), overlay.clip.mode)
-
-
-def _read_on_base_grid(path: str, role: str, base: sitk.Image) -> sitk.Image:
-    """Read an image and check it lies on the base image's grid.
-
-    The grid check allows a small tolerance but SimpleITK's arithmetic doesn't, so the image
-    then takes the base image's spacing, origin and direction exactly.
-    """
-    image = read_scalar_volume(path, role)
-    check_same_grid(image, base, path, role)
-    image.CopyInformation(base)
-    return image
 
 
 def _read_label_overlay(
@@ -106,13 +94,24 @@ def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
     """The clip mask's region as Float32, 1 inside and 0 outside: its voxels with the chosen
     label values, or else its non-zero voxels."""
     role = "clip mask"
-    values = whole_number_values(_read_on_base_grid(clip.path, role, base), clip.path, role)
+    image = read_scalar_volume(clip.path, role)
+    resample = _needs_resampling(image, clip.path, role, base)
+    values = whole_number_values(image, clip.path, role)
+    if resample:
+        _note_resampling(clip.path, role)
+        values = resample_nearest(values, base)
+    else:
+        values.CopyInformation(base)
     if clip.labels is None:
         region = values != 0
     else:
         region = values != values  # all 0
         for label in clip.labels:
             region = region | (values == label)
+    if resample:
+        # Resampling fills voxels beyond the clip mask's extent with 0, which may be a chosen
+        # label: those voxels are outside its region all the same.
+        region = region & coverage(image, base)
     return sitk.Cast(region, sitk.sitkFloat32)
 
 
