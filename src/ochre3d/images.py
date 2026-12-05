@@ -47,6 +47,12 @@ def resample_nearest(image: sitk.Image, base: sitk.Image) -> sitk.Image:
     )
 
 
+def resample_linear(image: sitk.Image, base: sitk.Image) -> sitk.Image:
+    """The image carried onto the base image's grid by physical position, as Float32 with
+    linear interpolation, 0 outside its extent."""
+    return sitk.Resample(image, base, sitk.Transform(), sitk.sitkLinear, 0, sitk.sitkFloat32)
+
+
 def overlaps(image: sitk.Image, base: sitk.Image) -> bool:
     """Whether any base image voxel centre lies within the image's extent (its voxel centres
     plus or minus half a voxel along each axis)."""

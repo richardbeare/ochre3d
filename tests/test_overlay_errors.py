@@ -263,12 +263,6 @@ def test_unknown_intensity_colour_map_lists_the_suggested_names(base, zstat, out
     assert_fails(capsys, argv, out, "hott", "hot", "autumn", "winter", "cool", "viridis")
 
 
-def test_intensity_overlay_off_the_base_image_grid_is_rejected(image_file, base, out, capsys):
-    zstat = image_file("zstat.nii.gz", np.zeros((2, 2, 2), np.float32), origin=(1.0, 0.0, 0.0))
-    argv = [base, "--intensity", zstat, "-o", str(out)]
-    assert_fails(capsys, argv, out, zstat, "intensity overlay", "origin")
-
-
 def test_missing_intensity_overlay_is_rejected_naming_it(tmp_path, base, out, capsys):
     missing = str(tmp_path / "missing.nii.gz")
     assert_fails(capsys, [base, "--intensity", missing, "-o", str(out)], out, missing)

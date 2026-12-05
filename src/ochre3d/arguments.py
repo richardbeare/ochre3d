@@ -40,15 +40,16 @@ base image:
                     black, at or above HIGH are white, linear in between. LOW must be
                     below HIGH. Default: the base image's minimum to maximum.
 
-overlays (each a 3D image, assumed already registered with the base image):
+overlays (each a 3D image, assumed already registered with the base image). An overlay
+on a different grid is resampled onto the base image's grid, with a note: label overlays
+by nearest neighbour, intensity overlays linearly. Voxels outside an overlay's extent
+are transparent.
   --label PATH      add a label overlay: a segmentation or binary mask with whole-number
                     values. Label 0 is transparent; other labels take ITK-SNAP's default
-                    label colours unless --cmap is given. A label overlay on a different
-                    grid is resampled onto the base image's grid by nearest neighbour,
-                    with a note; voxels outside its extent are transparent.
-  --intensity PATH  add an intensity overlay, such as a thresholded fMRI map, on the
-                    base image's grid. Voxels with value 0 (or NaN) are transparent; the
-                    colour map runs from the lowest non-zero value to the highest.
+                    label colours unless --cmap is given.
+  --intensity PATH  add an intensity overlay, such as a thresholded fMRI map. Voxels
+                    with value 0 (or NaN) are transparent; the colour map runs from the
+                    lowest non-zero value to the highest, after any resampling.
 
 overlay options (apply to the overlay just before them, at most once each):
   --cmap CMAP       the overlay's colour map.

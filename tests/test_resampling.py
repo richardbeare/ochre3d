@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import SimpleITK as sitk
 
-from conftest import rgb
+from conftest import assert_near, rgb
 from ochre3d.cli import main
 
 RED, GREEN, BLUE, BLACK = [255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]
@@ -114,15 +114,14 @@ def test_labels_missing_from_the_colour_map_are_found_before_resampling(
     assert "drawn transparent: 5" in capsys.readouterr().err
 
 
-def test_help_says_label_overlays_on_another_grid_are_resampled(capsys):
+def test_help_says_overlays_on_another_grid_are_resampled(capsys):
     assert main(["--help"]) == 0
 
     help_text = " ".join(capsys.readouterr().out.split())
     assert "each must be a 3D image on the base image's grid" not in help_text
-    resampled = "A label overlay on a different grid is resampled onto the base image's grid"
-    assert resampled in help_text
-    assert "nearest neighbour" in help_text
     assert "already registered" in help_text
+    assert "An overlay on a different grid is resampled onto the base image's grid" in help_text
+    assert "label overlays by nearest neighbour, intensity overlays linearly" in help_text
 
 
 def test_label_overlay_with_a_flipped_axis_is_resampled_by_physical_position(image_file, base, out):
@@ -137,3 +136,83 @@ def test_label_overlay_with_a_flipped_axis_is_resampled_by_physical_position(ima
     colours = rgb(out)
     assert colours[0, 0, 3].tolist() == RED
     assert colours[0, 0, 0].tolist() == BLACK
+
+
+def coarse_in_x(values_at_0_and_3, **grid):
+    """An intensity overlay with voxel centres at x = 0 and x = 3 (spacing 3), and the base
+    image's grid along y and z, so only x is interpolated."""
+    array = np.zeros((4, 4, 2), np.float32)
+    array[..., 0], array[..., 1] = values_at_0_and_3
+    return array
+
+
+@pytest.fixture
+def blue_to_white(tmp_path):
+    """A colour-stop file whose colour at position t is (t, t, 1)."""
+    path = tmp_path / "stops.txt"
+    path.write_text("0 0 0 1\n1 1 1 1\n")
+    return str(path)
+
+
+def test_coarser_intensity_overlay_is_resampled_linearly(image_file, base, out, blue_to_white):
+    # Values 1 at x = 0 and 4 at x = 3 give 1, 2, 3, 4 at base voxels x = 0..3: positions
+    # 0, 1/3, 2/3 and 1 in the colour map.
+    zstat = image_file("zstat.nii.gz", coarse_in_x((1, 4)), spacing=(3.0, 1.0, 1.0))
+
+    assert main([base, "--intensity", zstat, "--cmap", blue_to_white, "-o", str(out)]) == 0
+
+    row = rgb(out)[2, 1]
+    assert_near(row[0].tolist(), [0, 0, 255])
+    assert_near(row[1].tolist(), [85, 85, 255])
+    assert_near(row[2].tolist(), [170, 170, 255])
+    assert_near(row[3].tolist(), [255, 255, 255])
+
+
+def test_resampled_intensity_overlay_gets_a_note_naming_it(image_file, base, out, capsys):
+    zstat = image_file("zstat.nii.gz", coarse_in_x((1, 4)), spacing=(3.0, 1.0, 1.0))
+
+    assert main([base, "--intensity", zstat, "-o", str(out)]) == 0
+
+    assert capsys.readouterr().err == (
+        f"ochre3d: note: resampling intensity overlay {zstat} onto the base image's grid\n"
+    )
+
+
+def test_intensity_overlay_that_does_not_overlap_the_base_image_is_rejected(
+    image_file, base, out, capsys
+):
+    zstat = image_file("zstat.nii.gz", np.ones((2, 2, 2), np.float32), origin=(0.0, 0.0, -9.0))
+
+    assert main([base, "--intensity", zstat, "-o", str(out)]) != 0
+
+    assert capsys.readouterr().err == (
+        f"ochre3d: error: intensity overlay {zstat} does not overlap the base image\n"
+    )
+    assert not out.exists()
+
+
+def test_base_voxels_outside_an_intensity_overlays_extent_are_transparent(image_file, base, out):
+    # A single overlay voxel at x = 0 covers base voxel x = 0 only.
+    zstat = image_file("zstat.nii.gz", np.full((4, 4, 1), 2.0, np.float32))
+
+    assert main([base, "--intensity", zstat, "-o", str(out)]) == 0
+
+    row = rgb(out)[0, 0]
+    assert row[0].tolist() == [255, 255, 255]  # hot at position 1
+    assert row[1:].tolist() == [BLACK] * 3
+
+
+def test_resampled_intensity_overlay_is_coloured_from_its_resampled_values(
+    image_file, base, out, blue_to_white
+):
+    # ADR 0003: interpolating 3 at x = 3 with 0 at x = 0 gives 0, 1, 2, 3, so the edge
+    # fringe (1) is shown and sets the bottom of the colour map's range.
+    zstat = image_file("zstat.nii.gz", coarse_in_x((0, 3)), spacing=(3.0, 1.0, 1.0))
+
+    assert main([base, "--intensity", zstat, "--cmap", blue_to_white, "-o", str(out)]) == 0
+
+    row = rgb(out)[0, 0]
+    assert row[0].tolist() == BLACK  # 0: transparent
+    assert_near(row[1].tolist(), [0, 0, 255])  # 1: position 0
+    assert_near(row[2].tolist(), [128, 128, 255])  # 2: position 1/2
+    assert_near(row[3].tolist(), [255, 255, 255])  # 3: position 1

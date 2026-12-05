@@ -13,6 +13,7 @@ from ochre3d.images import (
     on_same_grid,
     overlaps,
     read_scalar_volume,
+    resample_linear,
     resample_nearest,
     whole_number_values,
     write_colour_volume,
@@ -67,15 +68,38 @@ def _read_label_overlay(
     it by nearest neighbour when its grid differs. When resampled, also returns the non-zero
     labels of the image as read (resampling may drop some); otherwise None."""
     image = read_scalar_volume(path, role)
-    same_grid = on_same_grid(image, base)
-    if not same_grid and not overlaps(image, base):
-        raise OchreError(f"{role} {path} does not overlap the base image")
+    resample = _needs_resampling(image, path, role, base)
     labels = label_values(image, path, role)
-    if same_grid:
+    if not resample:
         labels.CopyInformation(base)
         return labels, None
-    _note(f"resampling {role} {path} onto the base image's grid")
+    _note_resampling(path, role)
     return resample_nearest(labels, base), present_labels(labels)
+
+
+def _read_intensity_overlay(path: str, role: str, base: sitk.Image) -> sitk.Image:
+    """Read an intensity overlay and carry it onto the base image's grid, resampling it
+    linearly when its grid differs."""
+    image = read_scalar_volume(path, role)
+    if not _needs_resampling(image, path, role, base):
+        image.CopyInformation(base)
+        return image
+    _note_resampling(path, role)
+    return resample_linear(image, base)
+
+
+def _needs_resampling(image: sitk.Image, path: str, role: str, base: sitk.Image) -> bool:
+    """Whether the image's grid differs from the base image's beyond the grid tolerance;
+    fails naming the file if it then doesn't overlap the base image at all."""
+    if on_same_grid(image, base):
+        return False
+    if not overlaps(image, base):
+        raise OchreError(f"{role} {path} does not overlap the base image")
+    return True
+
+
+def _note_resampling(path: str, role: str) -> None:
+    _note(f"resampling {role} {path} onto the base image's grid")
 
 
 def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
@@ -95,7 +119,7 @@ def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
 def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
     if isinstance(overlay, IntensityOverlay):
-        image = _read_on_base_grid(overlay.path, role, base)
+        image = _read_intensity_overlay(overlay.path, role, base)
         return intensity_colours(image, overlay.opacity, overlay.colour_map)
     labels, present = _read_label_overlay(overlay.path, role, base)
     colours, missing = label_colours(
