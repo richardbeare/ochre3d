@@ -84,7 +84,7 @@ ochre3d t1.nii.gz --window 0 800 \
 
 ### Errors and safety
 
-46. As a researcher, I want ochre3d to stop with an error naming the file when an overlay or clip mask isn't on the base image's grid, so that I don't get a figure built from misaligned images.
+46. ~~As a researcher, I want ochre3d to stop with an error naming the file when an overlay or clip mask isn't on the base image's grid, so that I don't get a figure built from misaligned images.~~ Superseded: such images are now resampled onto the base image's grid; see `.scratch/overlay-resampling/spec.md` and ADR 0003.
 47. As a researcher, I want ochre3d to stop with an error naming the file when an input isn't a single-channel 3D image, so that I don't feed it a 2D slice, a 4D series or an RGB image by mistake.
 48. As a researcher, I want an error when an input or colour map file doesn't exist or can't be read, so that I know which path is wrong.
 49. As a researcher, I want an error when an overlay option such as `--opacity` comes before any overlay, so that I don't think I set something that was ignored.
@@ -115,7 +115,7 @@ ochre3d t1.nii.gz --window 0 800 \
 - **Label colour maps.** The default is ITK-SNAP's default label colour table, indexed by label value and cycling past its end. A user label colour map is an ITK-SNAP label description file: each data line gives index, R, G, B (0–255), alpha, visibility, mesh visibility and a quoted name; `#` lines are comments. Only index and R, G, B are used: per-overlay opacity replaces the file's alpha (see Further Notes on visibility). Label 0 is always transparent regardless of the file.
 - **Intensity colour maps.** `--cmap NAME` for any matplotlib colour map name; `hot` is the default; `--help` suggests `hot`, `autumn`, `winter`, `cool` and `viridis`. A `--cmap` value that names an existing file is read as a colour-stop file: one stop per line, `position R G B`, position from 0 to 1 and R, G, B from 0 to 1, positions increasing and covering 0 and 1, `#` lines are comments; colours are interpolated linearly between stops.
 - **`--cmap` is interpreted by overlay kind**: a label overlay expects an ITK-SNAP label description file; an intensity overlay expects a matplotlib name or a colour-stop file.
-- **Grid check.** Every overlay and clip mask must match the base image's size exactly, and spacing, origin and direction within a small tolerance; otherwise ochre3d stops with an error naming the file and the mismatching property.
+- **Grid check.** ~~Every overlay and clip mask must match the base image's size exactly, and spacing, origin and direction within a small tolerance; otherwise ochre3d stops with an error naming the file and the mismatching property.~~ Superseded by resampling onto the base image's grid; see `.scratch/overlay-resampling/spec.md` and ADR 0003.
 - **Pixel-type check.** Every input must be a single-component 3D image. Label overlays and clip masks must be integer-valued: integer pixel types are accepted, and floating-point images are accepted if every voxel is a whole number.
 - **Warnings and errors** go to standard error. Errors exit with a non-zero status and a one-line message, without a Python traceback. The colour volume is written only if the whole run succeeds.
 - Respects ADR 0001 (overlay stack with clipping): only Over, In and Out are implemented; the other Duff-Porter operators and the blending modes are not exposed.
@@ -130,7 +130,6 @@ ochre3d t1.nii.gz --window 0 800 \
 
 ## Out of Scope
 
-- Resampling overlays or clip masks onto the base image's grid (planned: an overlay with different spacing or orientation, assumed already aligned, resampled onto the base image; nearest-neighbour for labels and clip masks).
 - A recipe file (TOML or YAML) describing the stack instead of command-line options.
 - An explicit value range for an intensity overlay's colour map.
 - Special handling of negative values in intensity overlays, such as deactivation in a second colour map.

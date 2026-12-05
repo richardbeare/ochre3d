@@ -12,6 +12,10 @@ _Avoid_: Porter-Duff, blending, overlaying
 The intensity image (e.g. MRI, CT) that every **overlay** is composited onto, and whose grid the **colour volume** shares.
 _Avoid_: background, reference, underlay
 
+**Grid**:
+An image's size, spacing, origin and direction, which together place each voxel in physical space.
+_Avoid_: geometry, space, header
+
 **Overlay**:
 An image composited onto the **base image** to add colour, with one constant opacity; either a **label overlay** or an **intensity overlay**.
 _Avoid_: layer, foreground
@@ -35,6 +39,10 @@ _Avoid_: mask (ambiguous), ROI
 **Clipping**:
 Restricting an **overlay** to the inside (Duff-Porter In) or outside (Duff-Porter Out) of its **clip mask**, before it joins the **overlay stack**.
 _Avoid_: masking
+
+**Resampling**:
+Carrying an **overlay** or **clip mask** onto the **base image**'s **grid** by physical position, assuming the two are already registered.
+_Avoid_: reslicing, regridding, registration
 
 **Colour map**:
 The mapping from an **overlay**'s voxel values to colours: discrete per label value for a **label overlay**, continuous over a value range for an **intensity overlay**. Either a built-in default or user-defined.
