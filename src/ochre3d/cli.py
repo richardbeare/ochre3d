@@ -1,6 +1,8 @@
 """The ochre3d command."""
 
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import SimpleITK as sitk
 
@@ -50,67 +52,53 @@ def _load_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     return colours.clipped(_clip_region(overlay.clip, base), overlay.clip.mode)
 
 
-def _read_label_overlay(
-    path: str, role: str, base: sitk.Image
-) -> tuple[sitk.Image, list[int] | None]:
-    """Read and check a label overlay, and carry it onto the base image's grid, resampling
-    it by nearest neighbour when its grid differs. When resampled, also returns the non-zero
-    labels of the image as read (resampling may drop some); otherwise None."""
+@dataclass(frozen=True)
+class _OnBaseGrid:
+    """An image read for an overlay or clip mask: checked as read, and carried onto the base
+    image's grid."""
+
+    as_read: sitk.Image  # checked, on its own grid
+    image: sitk.Image  # on the base image's grid
+    resampled: bool
+
+
+def _read_onto_base_grid(
+    path: str,
+    role: str,
+    base: sitk.Image,
+    resample: Callable[[sitk.Image, sitk.Image], sitk.Image],
+    check: Callable[[sitk.Image, str, str], sitk.Image] | None = None,
+) -> _OnBaseGrid:
+    """Read an image, check it as read, and carry it onto the base image's grid.
+
+    Within the grid tolerance it takes the base image's grid exactly. Otherwise it is
+    resampled, with a note, unless it doesn't overlap the base image at all, which fails
+    naming the file. check, given (image, path, role), fails on bad values and returns the
+    image to use; the overlap check runs first, and the note only once check passes."""
     image = read_scalar_volume(path, role)
-    resample = _needs_resampling(image, path, role, base)
-    labels = label_values(image, path, role)
-    if not resample:
-        labels.CopyInformation(base)
-        return labels, None
-    _note_resampling(path, role)
-    resampled = resample_nearest(labels, base)
-    present = present_labels(labels)
-    _warn_lost(path, role, sorted(set(present) - set(present_labels(resampled))))
-    return resampled, present
-
-
-def _read_intensity_overlay(path: str, role: str, base: sitk.Image) -> sitk.Image:
-    """Read an intensity overlay and carry it onto the base image's grid, resampling it
-    linearly when its grid differs."""
-    image = read_scalar_volume(path, role)
-    if not _needs_resampling(image, path, role, base):
-        image.CopyInformation(base)
-        return image
-    _note_resampling(path, role)
-    return resample_linear(image, base)
-
-
-def _needs_resampling(image: sitk.Image, path: str, role: str, base: sitk.Image) -> bool:
-    """Whether the image's grid differs from the base image's beyond the grid tolerance;
-    fails naming the file if it then doesn't overlap the base image at all."""
-    if on_same_grid(image, base):
-        return False
-    if not overlaps(image, base):
+    same_grid = on_same_grid(image, base)
+    if not same_grid and not overlaps(image, base):
         raise OchreError(f"{role} {path} does not overlap the base image")
-    return True
-
-
-def _note_resampling(path: str, role: str) -> None:
+    if check is not None:
+        image = check(image, path, role)
+    if same_grid:
+        image.CopyInformation(base)
+        return _OnBaseGrid(image, image, resampled=False)
     _note(f"resampling {role} {path} onto the base image's grid")
+    return _OnBaseGrid(image, resample(image, base), resampled=True)
 
 
 def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
     """The clip mask's region as Float32, 1 inside and 0 outside: its voxels with the chosen
     label values, or else its non-zero voxels."""
     role = "clip mask"
-    image = read_scalar_volume(clip.path, role)
-    resample = _needs_resampling(image, clip.path, role, base)
-    original = whole_number_values(image, clip.path, role)
+    clip_mask = _read_onto_base_grid(clip.path, role, base, resample_nearest, whole_number_values)
+    original, values, resample = clip_mask.as_read, clip_mask.image, clip_mask.resampled
     if resample:
-        _note_resampling(clip.path, role)
-        values = resample_nearest(original, base)
         # Resampling fills voxels beyond the clip mask's extent with 0, which may be a chosen
         # label: those voxels are outside its region all the same. (They are never non-zero,
         # so the default region needs no such restriction.)
-        extent = coverage(image, base)
-    else:
-        original.CopyInformation(base)
-        values = original
+        extent = coverage(original, base)
     if clip.labels is None:
         region = values != 0
         if resample and any_voxel(original != 0) and not any_voxel(region):
@@ -135,11 +123,18 @@ def _clip_region(clip: Clip, base: sitk.Image) -> sitk.Image:
 def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
     if isinstance(overlay, IntensityOverlay):
-        image = _read_intensity_overlay(overlay.path, role, base)
-        return intensity_colours(image, overlay.opacity, overlay.colour_map)
-    labels, present = _read_label_overlay(overlay.path, role, base)
+        values = _read_onto_base_grid(overlay.path, role, base, resample_linear)
+        return intensity_colours(values.image, overlay.opacity, overlay.colour_map)
+    labels = _read_onto_base_grid(overlay.path, role, base, resample_nearest, label_values)
+    # The labels as read, when resampling may have dropped some: missing labels are reported
+    # from these, and lost ones are those resampling dropped.
+    present = None
+    if labels.resampled:
+        present = present_labels(labels.as_read)
+        lost = sorted(set(present) - set(present_labels(labels.image)))
+        _warn_lost(overlay.path, role, lost)
     colours, missing = label_colours(
-        labels, overlay.opacity, overlay.colour_map, overlay.cycle, present
+        labels.image, overlay.opacity, overlay.colour_map, overlay.cycle, present
     )
     if missing:
         listed = ", ".join(str(v) for v in missing)
