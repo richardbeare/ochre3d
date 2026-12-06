@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Linear resampling of intensity overlays; hand-worked voxel colours within ±1 per channel
 - [x] Note and no-overlap error as for label overlays

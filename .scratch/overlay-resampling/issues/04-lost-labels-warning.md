@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Warning lists lost non-zero labels of a label overlay, in ascending order
 - [x] Clip mask: warning for lost chosen values, and for a non-zero region that disappears

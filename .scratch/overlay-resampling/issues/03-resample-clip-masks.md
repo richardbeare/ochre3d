@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Nearest-neighbour resampling of clip masks, with the note
 - [x] Outside the extent counts as outside the region, for non-zero and for `--clip-labels` including 0, in both clip modes

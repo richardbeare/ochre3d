@@ -1,6 +1,6 @@
 # Spec: Resampling overlays and clip masks onto the base image's grid
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
