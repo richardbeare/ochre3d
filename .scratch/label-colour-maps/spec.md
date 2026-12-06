@@ -1,6 +1,6 @@
 # Spec: Cyclic and keyed label colour maps
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 

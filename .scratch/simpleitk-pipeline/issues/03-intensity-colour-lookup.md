@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Label colours, value checks and clipping in SimpleITK).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Position and index computed in SimpleITK; `LabelToRGB` lookup with background −1 so index 0 is coloured
 - [x] matplotlib names and colour-stop files both produce a 256 × 3 table

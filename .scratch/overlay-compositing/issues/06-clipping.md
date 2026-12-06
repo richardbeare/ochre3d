@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Label overlays with default colours and the overlay stack).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `--clip PATH` after an overlay clips that overlay; the clip mask itself adds no colour
 - [x] `inside` (default): overlay alpha is multiplied by 1 in the region, 0 elsewhere; `outside`: by 0 in the region, 1 elsewhere

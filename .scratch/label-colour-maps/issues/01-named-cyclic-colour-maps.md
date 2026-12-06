@@ -1,6 +1,6 @@
 # 01: Named cyclic colour maps: itksnap and matplotlib qualitative palettes
 
-**Status:** ready-for-agent
+**Status:** done
 
 **What to build:** A researcher colours a label overlay with `--cmap tab10` (or any of matplotlib's 12 qualitative palettes) or `--cmap itksnap`. Generalise `default_label_colours` to any list of colours (`LabelToRGB` with the list rotated by one entry). Resolve a label `--cmap` value the same way as for intensity overlays: an existing file is a file (read keyed, as now), anything else is a name. An unknown name, including a non-qualitative matplotlib name such as `viridis`, fails with an error that lists the valid names. Update the `--cmap` help text. See the spec.
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (ColourVolume and OverlayColours in SimpleITK).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Default label colours via `LabelToRGB` with the rotated table; label 0 transparent; colours cycle every n labels
 - [x] User label colour maps via `ChangeLabel`; unlisted labels transparent; warning text and listed values unchanged

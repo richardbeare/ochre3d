@@ -1,6 +1,6 @@
 # 02: FreeSurfer colour tables, format detection and repeated indices
 
-**Status:** ready-for-agent
+**Status:** done
 
 **What to build:** A researcher gives `--cmap FreeSurferColorLUT.txt` (lines `index Name R G B A`) and gets a keyed label colour map, exactly as for an ITK-SNAP label description file. The first data line decides the format, and every data line must match it. Otherwise the error names the file, the line and both layouts. `A`, alpha and visibility columns are ignored. Label 0 stays transparent. A repeated index in either format is an error that names both line numbers. The missing-label warning is unchanged. Update the help text. See the spec.
 

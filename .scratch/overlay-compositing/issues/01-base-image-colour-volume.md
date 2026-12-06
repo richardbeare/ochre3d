@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `ochre3d` is installed as a console script from the package and runs via `uv run ochre3d`
 - [x] With no `--window`, the window is the base image's min to max; a base image with min equal to max is drawn black

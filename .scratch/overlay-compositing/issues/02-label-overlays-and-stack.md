@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Base image to a windowed greyscale colour volume).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `--label PATH` adds a label overlay; label 0 is transparent, every other label is coloured from ITK-SNAP's default label colour table indexed by label value, cycling when labels exceed the table
 - [x] The ITK-SNAP default label colour table is taken from ITK-SNAP's source or documentation (not from memory), with its source recorded in a comment beside it

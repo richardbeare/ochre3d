@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `OverlayColours` holds Float32 `r`, `g`, `b`, `alpha` images; `clipped(region, mode)` implements In and Out
 - [x] `ColourVolume.from_base(base, window)` uses `IntensityWindowing`; the default window ignores NaN; NaN voxels and a zero-width window are black

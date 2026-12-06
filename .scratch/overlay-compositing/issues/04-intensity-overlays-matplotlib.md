@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Label overlays with default colours and the overlay stack).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `--intensity PATH` adds an intensity overlay; voxels with value 0 are transparent
 - [x] Non-zero voxel `v` is coloured at `t = (v - min_nonzero) / (max - min_nonzero)`, with `t = 1` when only one non-zero value is present

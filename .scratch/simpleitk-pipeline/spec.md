@@ -1,6 +1,6 @@
 # Spec: SimpleITK image pipeline
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 

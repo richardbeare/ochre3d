@@ -1,6 +1,6 @@
 # Spec: ochre3d overlay compositing CLI
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 

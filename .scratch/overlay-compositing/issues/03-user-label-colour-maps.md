@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Label overlays with default colours and the overlay stack).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `--cmap FILE` after `--label` reads an ITK-SNAP label description file: `#` lines are comments; each data line gives index, R, G, B (0–255), alpha, visibility, mesh visibility and a quoted name
 - [x] Only index and R, G, B are used; the file's alpha and visibility columns are ignored and the overlay's `--opacity` applies

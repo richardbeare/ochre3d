@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Intensity overlays with matplotlib colour maps).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A colour-stop file has one stop per line, `position R G B`, position from 0 to 1 and R, G, B from 0 to 1; `#` lines and blank lines are ignored
 - [x] Colours are interpolated linearly between stops at the overlay's `t` values
