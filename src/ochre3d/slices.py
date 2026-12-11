@@ -50,6 +50,12 @@ class OrientedVolume:
     def slice_count(self, plane: Plane) -> int:
         return self._colours.shape[self._axes[plane.across].index]
 
+    def indices_in_physical_order(self, plane: Plane) -> list[int]:
+        """The plane's slice indices ordered along its physical axis: for axial slices,
+        inferior to superior, whichever way the voxel axis runs."""
+        indices = list(range(self.slice_count(plane)))
+        return indices if self._axes[plane.across].sign > 0 else indices[::-1]
+
     def cut(self, plane: Plane, index: int) -> sitk.Image:
         """The slice at input voxel index along the plane's axis, as a 2D RGB image with
         the spacing of the voxel axes its columns and rows run along."""
@@ -107,6 +113,20 @@ def side_by_side(pictures: list[sitk.Image]) -> sitk.Image:
         below = height - array.shape[0] - above
         padded.append(np.pad(array, ((above, below), (0, 0), (0, 0))))
     return sitk.GetImageFromArray(np.concatenate(padded, axis=1), isVector=True)
+
+
+def tiled(pictures: list[sitk.Image], columns: int) -> sitk.Image:
+    """Same-sized pictures in rows of columns from the top-left on black, as few columns as
+    there are pictures when there are fewer."""
+    arrays = [sitk.GetArrayFromImage(picture) for picture in pictures]
+    rows_of, columns_of = arrays[0].shape[:2]
+    columns = min(columns, len(arrays))
+    rows = math.ceil(len(arrays) / columns)
+    sheet = np.zeros((rows * rows_of, columns * columns_of, 3), np.uint8)
+    for n, array in enumerate(arrays):
+        r, c = divmod(n, columns)
+        sheet[r * rows_of : (r + 1) * rows_of, c * columns_of : (c + 1) * columns_of] = array
+    return sitk.GetImageFromArray(sheet, isVector=True)
 
 
 def _closest_voxel_axes(direction: tuple[float, ...]) -> dict[int, VoxelAxis]:

@@ -218,7 +218,7 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    for option in ["-s", "-n", "-x", "-y", "-z", "-a"]:
+    for option in ["-s", "-n", "-x", "-y", "-z", "-a", "-A", "-S"]:
         assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
@@ -526,3 +526,120 @@ def test_overview_without_a_png_is_an_error(colour_volume, capsys):
     assert main([colour_volume((2, 2, 2)), "-a"]) == 1
 
     assert_fails(capsys, "-a needs PNG")
+
+
+def tiles(picture, rows, columns):
+    """The blue value of each tile's top-left pixel, row by row; tiles are rows by columns."""
+    return [
+        [int(picture[r, c, 2]) for c in range(0, picture.shape[1], columns)]
+        for r in range(0, picture.shape[0], rows)
+    ]
+
+
+def test_montage_lays_out_every_axial_slice_inferior_to_superior_in_rows(colour_volume, tmp_path):
+    # Five 2 by 2 axial slices; slice k has blue 50 k. Width 4 fits two slices per row.
+    volume = colour_volume((2, 2, 5))
+    out = tmp_path / "montage.png"
+
+    assert main([volume, "-A", "4", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (6, 4, 3)
+    assert tiles(picture, 2, 2) == [[0, 50], [100, 150], [200, 0]]
+    assert (picture[4:6, 2:4] == 0).all()  # the unused slot is black
+
+
+def test_montage_runs_inferior_to_superior_when_the_voxel_axis_runs_inferior(
+    colour_volume, tmp_path
+):
+    volume = colour_volume((2, 2, 5), direction=K_INFERIOR)
+    out = tmp_path / "montage.png"
+
+    assert main([volume, "-A", "4", str(out)]) == 0
+
+    assert tiles(png(out), 2, 2) == [[200, 150], [100, 50], [0, 0]]
+
+
+@pytest.mark.parametrize(
+    ("width", "shape", "layout"),
+    [
+        ("1", (10, 2), [[0], [50], [100], [150], [200]]),  # narrower than a slice
+        ("5", (6, 4), [[0, 50], [100, 150], [200, 0]]),  # 2.5 slices: 2 columns
+        ("100", (2, 10), [[0, 50, 100, 150, 200]]),  # only as wide as the slices
+    ],
+)
+def test_montage_width_sets_the_column_count(colour_volume, tmp_path, width, shape, layout):
+    out = tmp_path / "montage.png"
+
+    assert main([colour_volume((2, 2, 5)), "-A", width, str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (*shape, 3)
+    assert tiles(picture, 2, 2) == layout
+
+
+@pytest.mark.parametrize(
+    ("sample", "direction", "layout"),
+    [
+        ("2", None, [[0, 100, 200]]),
+        ("3", None, [[0, 150]]),
+        ("2", K_INFERIOR, [[200, 100, 0]]),  # from the most inferior, k = 4
+        ("1", None, [[0, 50, 100, 150, 200]]),
+    ],
+)
+def test_sampled_montage_takes_every_nth_slice_from_the_most_inferior(
+    colour_volume, tmp_path, sample, direction, layout
+):
+    out = tmp_path / "montage.png"
+
+    assert main([colour_volume((2, 2, 5), direction=direction), "-S", sample, "100", str(out)]) == 0
+
+    assert tiles(png(out), 2, 2) == layout
+
+
+@pytest.mark.parametrize(
+    ("given", "named"),
+    [
+        (["-A", "0"], "-A WIDTH"),
+        (["-A", "2.5"], "-A WIDTH"),
+        (["-A", "wide"], "-A WIDTH"),
+        (["-S", "0", "100"], "-S SAMPLE"),
+        (["-S", "-2", "100"], "-S SAMPLE"),
+        (["-S", "1.5", "100"], "-S SAMPLE"),
+        (["-S", "2", "-100"], "-S WIDTH"),
+    ],
+)
+def test_montage_sample_and_width_must_be_whole_numbers_of_at_least_one(
+    colour_volume, tmp_path, capsys, given, named
+):
+    out = tmp_path / "montage.png"
+
+    assert main([colour_volume((2, 2, 5)), *given, str(out)]) == 1
+
+    assert_fails(capsys, named, "whole number", given[-1] if "WIDTH" in named else given[1])
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("given", [["-A", "4"], ["-S", "2", "4"]], ids=["-A", "-S"])
+def test_montage_missing_values_is_an_error(colour_volume, capsys, given):
+    assert main([colour_volume((2, 2, 5)), *given]) == 1
+
+    assert_fails(capsys, given[0], "needs")
+
+
+@pytest.mark.parametrize(
+    ("options", "spacing", "shape"),
+    [
+        (["-s", "2", "-A", "8"], (1.0, 1.0, 1.0), (12, 8)),  # 4 by 4 tiles, 2 per row
+        (["-A", "4"], (1.0, 2.0, 1.0), (12, 4)),  # 4 by 2 tiles, 2 per row
+    ],
+    ids=["scaled", "anisotropic"],
+)
+def test_montage_tiles_are_spacing_corrected_and_scaled_before_fitting_the_width(
+    colour_volume, tmp_path, options, spacing, shape
+):
+    out = tmp_path / "montage.png"
+
+    assert main([colour_volume((2, 2, 5), spacing=spacing), *options, str(out)]) == 0
+
+    assert png(out).shape == (*shape, 3)

@@ -6,7 +6,7 @@ import SimpleITK as sitk
 
 from ochre3d.errors import OchreError
 from ochre3d.images import check_png_path, read_colour_volume, write_png
-from ochre3d.slicer_arguments import Help, Output, Overview, Position, Run, Slice, parse
+from ochre3d.slicer_arguments import Help, Montage, Output, Overview, Position, Run, Slice, parse
 from ochre3d.slices import (
     AXIAL,
     CORONAL,
@@ -15,6 +15,7 @@ from ochre3d.slices import (
     Plane,
     resize,
     side_by_side,
+    tiled,
 )
 
 
@@ -46,6 +47,10 @@ def _picture(output: Output, volume: OrientedVolume, run: Run) -> sitk.Image:
             return side_by_side(
                 [_slice(volume, plane, middle, run) for plane in (SAGITTAL, CORONAL, AXIAL)]
             )
+        case Montage(sample, width):
+            indices = volume.indices_in_physical_order(AXIAL)[::sample]
+            pictures = [resize(volume.cut(AXIAL, i), run.scale, run.nearest) for i in indices]
+            return tiled(pictures, max(1, width // pictures[0].GetWidth()))
 
 
 def _slice(volume: OrientedVolume, plane: Plane, position: Position, run: Run) -> sitk.Image:

@@ -38,6 +38,11 @@ output options (any number, at least one; each writes one PNG):
                     -SLICE is a slice number, counted from 0 as in ITK-SNAP.
   -a PNG            write the middle sagittal, coronal and axial slices side by side, in
                     that order, each centred vertically on black.
+  -A WIDTH PNG      write every axial slice, from inferior to superior, in rows from the
+                    top-left on black, with as many slices per row as fit in WIDTH
+                    pixels (at least one).
+  -S SAMPLE WIDTH PNG
+                    as -A, but only every SAMPLE-th axial slice, from the most inferior.
 """
 
 
@@ -95,7 +100,17 @@ class Overview:
     path: str
 
 
-Output = Slice | Overview
+@dataclass(frozen=True)
+class Montage:
+    """One output: every sample-th axial slice, from the most inferior, in rows at most
+    width pixels wide."""
+
+    sample: int
+    width: int
+    path: str
+
+
+Output = Slice | Overview | Montage
 
 _MAIN_OPTIONS = ("-n", "-s")
 _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
@@ -132,6 +147,14 @@ def parse(argv: list[str]) -> Run | Help:
         elif token in _SLICE_OPTIONS:
             position, path = _values(tokens, token, ("SLICE", "PNG"))
             outputs.append(Slice(_SLICE_OPTIONS[token], Position.parse(token, position), path))
+        elif token == "-S":
+            sample, width, path = _values(tokens, token, ("SAMPLE", "WIDTH", "PNG"))
+            outputs.append(
+                Montage(_count(token, "SAMPLE", sample), _count(token, "WIDTH", width), path)
+            )
+        elif token == "-A":
+            width, path = _values(tokens, token, ("WIDTH", "PNG"))
+            outputs.append(Montage(1, _count(token, "WIDTH", width), path))
         elif token == "-a":
             (path,) = _values(tokens, token, ("PNG",))
             outputs.append(Overview(path))
@@ -160,4 +183,14 @@ def _positive_number(option: str, text: str) -> float:
         value = math.nan
     if not (0 < value < math.inf):
         raise OchreError(f"{option} must be a positive number; got {text}")
+    return value
+
+
+def _count(option: str, name: str, text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise OchreError(f"{option} {name} must be a whole number of at least 1; got {text}")
     return value
