@@ -11,7 +11,7 @@ from ochre3d.errors import OchreError
 from ochre3d.slices import AXIAL, CORONAL, SAGITTAL, Plane
 
 HELP = """\
-usage: ochre3d-slicer INPUT [OUTPUT OPTION]...
+usage: ochre3d-slicer INPUT [-s SCALE] [-n] OUTPUT_OPTION [OUTPUT_OPTION]...
 
 Write slices of a colour volume made by ochre3d as PNG pictures, in the style of FSL
 slicer. Slices are shown as FSL slicer shows them, in the radiological convention: the
@@ -21,6 +21,12 @@ others. Each is cut across whichever voxel axis is closest to its anatomical axi
 its pixels are made square at the smaller in-plane spacing.
 
   INPUT             a colour volume: a 3D image of 8-bit RGB voxels, as ochre3d writes.
+
+main options (each at most once, before any output option; they apply to every output):
+  -s SCALE          scale every picture by SCALE, any positive number, after its pixels
+                    are made square. Default 1.
+  -n                use nearest-neighbour interpolation, so every pixel is a colour from
+                    the volume. Default: linear.
 
 output options (any number, at least one; each writes one PNG):
   -x SLICE PNG      write a sagittal slice.
@@ -80,6 +86,7 @@ class Slice:
     path: str
 
 
+_MAIN_OPTIONS = ("-n", "-s")
 _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 
 
@@ -87,6 +94,8 @@ _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 class Run:
     input: str
     outputs: tuple[Slice, ...]
+    scale: float = 1.0
+    nearest: bool = False
 
 
 def parse(argv: list[str]) -> Run | Help:
@@ -94,8 +103,22 @@ def parse(argv: list[str]) -> Run | Help:
         return Help()
     tokens = iter(argv[1:])
     outputs: list[Slice] = []
+    scale = 1.0
+    nearest = False
+    seen: set[str] = set()
     for token in tokens:
-        if token in _SLICE_OPTIONS:
+        if token in _MAIN_OPTIONS:
+            if outputs:
+                raise OchreError(f"{token} is a main option and must come before output options")
+            if token in seen:
+                raise OchreError(f"{token} given more than once")
+            seen.add(token)
+        if token == "-n":
+            nearest = True
+        elif token == "-s":
+            (text,) = _values(tokens, token, ("SCALE",))
+            scale = _positive_number(token, text)
+        elif token in _SLICE_OPTIONS:
             position, path = _values(tokens, token, ("SLICE", "PNG"))
             outputs.append(Slice(_SLICE_OPTIONS[token], Position.parse(token, position), path))
         elif token.startswith("-"):
@@ -106,7 +129,7 @@ def parse(argv: list[str]) -> Run | Help:
             )
     if not outputs:
         raise OchreError("no output options given: add one such as -z 0.5 axial.png")
-    return Run(argv[0], tuple(outputs))
+    return Run(argv[0], tuple(outputs), scale, nearest)
 
 
 def _values(tokens, option: str, names: tuple[str, ...]) -> list[str]:
@@ -114,3 +137,13 @@ def _values(tokens, option: str, names: tuple[str, ...]) -> list[str]:
     if None in values:
         raise OchreError(f"{option} needs {' '.join(names)}")
     return values
+
+
+def _positive_number(option: str, text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not (0 < value < math.inf):
+        raise OchreError(f"{option} must be a positive number; got {text}")
+    return value

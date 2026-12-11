@@ -218,7 +218,7 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    for option in ["-x", "-y", "-z"]:
+    for option in ["-s", "-n", "-x", "-y", "-z"]:
         assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
@@ -398,3 +398,85 @@ def test_each_plane_is_corrected_for_its_own_two_spacings(colour_volume, tmp_pat
     assert main([volume, option, "0.5", str(out)]) == 0
 
     assert png(out).shape == (*shape, 3)
+
+
+def test_scale_two_doubles_each_output(colour_volume, tmp_path):
+    volume = colour_volume((4, 3, 5))
+    axial, sagittal = tmp_path / "axial.png", tmp_path / "sagittal.png"
+
+    assert main([volume, "-s", "2", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
+
+    assert png(axial).shape == (6, 8, 3)
+    assert png(sagittal).shape == (10, 6, 3)
+
+
+def test_scale_half_halves_each_output_rounding_halves_up(colour_volume, tmp_path):
+    volume = colour_volume((4, 3, 5))
+    axial, sagittal = tmp_path / "axial.png", tmp_path / "sagittal.png"
+
+    assert main([volume, "-s", "0.5", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
+
+    assert png(axial).shape == (2, 2, 3)  # 1.5 rows, 2 columns
+    assert png(sagittal).shape == (3, 2, 3)  # 2.5 rows, 1.5 columns
+
+
+def test_tiny_scale_still_gives_at_least_one_pixel(colour_volume, tmp_path):
+    out = tmp_path / "axial.png"
+
+    assert main([colour_volume((4, 3, 5)), "-s", "0.01", "-z", "0.5", str(out)]) == 0
+
+    assert png(out).shape == (1, 1, 3)
+
+
+@pytest.mark.parametrize("scale", ["0", "-2", "big", "nan", "inf"])
+def test_scale_that_is_not_a_positive_number_is_an_error(colour_volume, tmp_path, capsys, scale):
+    out = tmp_path / "axial.png"
+
+    assert main([colour_volume((2, 2, 2)), "-s", scale, "-z", "0.5", str(out)]) == 1
+
+    assert_fails(capsys, "-s", scale)
+    assert not out.exists()
+
+
+def test_nearest_neighbour_keeps_every_pixel_an_input_colour(colour_volume, tmp_path):
+    volume = colour_volume((2, 2, 2))
+    linear, nearest = tmp_path / "linear.png", tmp_path / "nearest.png"
+
+    assert main([volume, "-s", "2", "-z", "0.5", str(linear)]) == 0
+    assert main([volume, "-s", "2", "-n", "-z", "0.5", str(nearest)]) == 0
+
+    # Linear: the pixels either side of the boundary between i = 0 and i = 1 blend.
+    assert np.abs(png(linear)[0, :, 0] - np.array([0, 12.5, 37.5, 50])).max() <= 1
+    # Nearest: each voxel becomes a 2 by 2 block of its own colour.
+    assert png(nearest)[..., 0].tolist() == [[0, 0, 50, 50]] * 4
+    assert png(nearest)[..., 1].tolist() == [[0] * 4] * 2 + [[50] * 4] * 2
+
+
+def test_nearest_neighbour_applies_to_spacing_correction_too(colour_volume, tmp_path):
+    out = tmp_path / "axial.png"
+    volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 1.0))
+
+    assert main([volume, "-n", "-z", "0.5", str(out)]) == 0
+
+    assert png(out)[:, 0, 1].tolist() == [0, 0, 50, 50]
+
+
+@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"]], ids=["-n", "-s"])
+def test_main_option_after_an_output_option_is_an_error(
+    colour_volume, tmp_path, capsys, main_option
+):
+    out = tmp_path / "axial.png"
+
+    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(out), *main_option]) == 1
+
+    assert_fails(capsys, main_option[0], "before")
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"]], ids=["-n", "-s"])
+def test_main_option_given_twice_is_an_error(colour_volume, tmp_path, capsys, main_option):
+    out = tmp_path / "axial.png"
+
+    assert main([colour_volume((2, 2, 2)), *main_option, *main_option, "-z", "0.5", str(out)]) == 1
+
+    assert_fails(capsys, main_option[0], "more than once")

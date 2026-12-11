@@ -1,6 +1,7 @@
 """Cutting slices of a colour volume in the radiological convention."""
 
 import itertools
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,16 +67,20 @@ class OrientedVolume:
         return image
 
 
-def square_pixels(picture: sitk.Image) -> sitk.Image:
-    """The picture resampled linearly so its pixels are square at its smaller spacing, with
-    unit spacing; unchanged (apart from spacing) if they are square already."""
+def resize(picture: sitk.Image, scale: float = 1.0, nearest: bool = False) -> sitk.Image:
+    """The picture resampled, linearly or by nearest neighbour, so its pixels are square at
+    its smaller spacing, then scaled, with unit spacing; copied unchanged if that leaves its
+    size as it is."""
     spacing = picture.GetSpacing()
-    pixel = min(spacing)
-    size = [max(1, round(n * s / pixel)) for n, s in zip(picture.GetSize(), spacing, strict=True)]
+    pixel = min(spacing) / scale
+    size = [
+        max(1, math.floor(n * s / pixel + 0.5))
+        for n, s in zip(picture.GetSize(), spacing, strict=True)
+    ]
     if list(picture.GetSize()) == size:
-        square = sitk.Image(picture)
-        square.SetSpacing((1.0, 1.0))
-        return square
+        same = sitk.Image(picture)
+        same.SetSpacing((1.0, 1.0))
+        return same
     # Output pixels tile exactly the same extent as the input's.
     out_spacing = [n * s / m for n, s, m in zip(picture.GetSize(), spacing, size, strict=True)]
     origin = [(o - s) / 2 for o, s in zip(out_spacing, spacing, strict=True)]
@@ -83,7 +88,7 @@ def square_pixels(picture: sitk.Image) -> sitk.Image:
         sitk.Cast(picture, sitk.sitkVectorFloat32),
         size,
         sitk.Transform(),
-        sitk.sitkLinear,
+        sitk.sitkNearestNeighbor if nearest else sitk.sitkLinear,
         origin,
         out_spacing,
     )
