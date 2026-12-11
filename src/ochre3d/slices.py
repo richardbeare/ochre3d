@@ -96,6 +96,19 @@ def resize(picture: sitk.Image, scale: float = 1.0, nearest: bool = False) -> si
     return sitk.GetImageFromArray(colours, isVector=True)
 
 
+def side_by_side(pictures: list[sitk.Image]) -> sitk.Image:
+    """The pictures left to right on black, each centred vertically in the height of the
+    tallest; an odd row of padding goes below, as FSL slicer puts it."""
+    arrays = [sitk.GetArrayFromImage(picture) for picture in pictures]
+    height = max(array.shape[0] for array in arrays)
+    padded = []
+    for array in arrays:
+        above = (height - array.shape[0]) // 2
+        below = height - array.shape[0] - above
+        padded.append(np.pad(array, ((above, below), (0, 0), (0, 0))))
+    return sitk.GetImageFromArray(np.concatenate(padded, axis=1), isVector=True)
+
+
 def _closest_voxel_axes(direction: tuple[float, ...]) -> dict[int, VoxelAxis]:
     """For each physical axis, the voxel axis closest to it: the one-to-one matching with
     the largest total alignment, so an oblique image is treated as its nearest plain one."""

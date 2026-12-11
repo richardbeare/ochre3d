@@ -218,7 +218,7 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    for option in ["-s", "-n", "-x", "-y", "-z"]:
+    for option in ["-s", "-n", "-x", "-y", "-z", "-a"]:
         assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
@@ -480,3 +480,49 @@ def test_main_option_given_twice_is_an_error(colour_volume, tmp_path, capsys, ma
     assert main([colour_volume((2, 2, 2)), *main_option, *main_option, "-z", "0.5", str(out)]) == 1
 
     assert_fails(capsys, main_option[0], "more than once")
+
+
+def test_overview_puts_middle_sagittal_coronal_and_axial_slices_side_by_side(
+    colour_volume, tmp_path
+):
+    volume = colour_volume((4, 3, 5))
+    out = tmp_path / "overview.png"
+    x, y, z = (tmp_path / f"{plane}.png" for plane in "xyz")
+
+    assert main([volume, "-a", str(out)]) == 0
+    assert main([volume, "-x", "0.5", str(x), "-y", "0.5", str(y), "-z", "0.5", str(z)]) == 0
+
+    picture = png(out)
+    # Sagittal 5 by 3, coronal 5 by 4, axial 3 by 4: 11 wide, as tall as the tallest.
+    assert picture.shape == (5, 11, 3)
+    assert (picture[:, 0:3] == png(x)).all()
+    assert (picture[:, 3:7] == png(y)).all()
+    assert (picture[1:4, 7:11] == png(z)).all()
+    assert (picture[[0, 4], 7:11] == 0).all()  # black above and below the axial slice
+    assert picture[1, 7].tolist() == [0, 0, 100]  # axial slice 2, i = 0, j = 0
+
+
+def test_overview_puts_the_odd_padding_row_below_as_fsl_does(colour_volume, tmp_path):
+    volume = colour_volume((4, 2, 5))  # axial slice 2 rows tall, the others 5
+    out = tmp_path / "overview.png"
+
+    assert main([volume, "-a", str(out)]) == 0
+
+    axial_column = png(out)[:, -1].tolist()
+    assert [colour == [0, 0, 0] for colour in axial_column] == [True, False, False, True, True]
+
+
+def test_overview_slices_are_spacing_corrected_and_scaled(colour_volume, tmp_path):
+    # Spacing 1, 2, 3 mm. At -s 2: sagittal 6 by 4, coronal 12 by 4, axial 8 by 4.
+    volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 3.0))
+    out = tmp_path / "overview.png"
+
+    assert main([volume, "-s", "2", "-a", str(out)]) == 0
+
+    assert png(out).shape == (12, 12, 3)
+
+
+def test_overview_without_a_png_is_an_error(colour_volume, capsys):
+    assert main([colour_volume((2, 2, 2)), "-a"]) == 1
+
+    assert_fails(capsys, "-a needs PNG")

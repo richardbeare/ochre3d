@@ -36,6 +36,8 @@ output options (any number, at least one; each writes one PNG):
                     anatomical axis (left-right, posterior-anterior, inferior-superior):
                     above 0 (at most 1) it is a fraction of the way along it; below 0,
                     -SLICE is a slice number, counted from 0 as in ITK-SNAP.
+  -a PNG            write the middle sagittal, coronal and axial slices side by side, in
+                    that order, each centred vertically on black.
 """
 
 
@@ -86,6 +88,15 @@ class Slice:
     path: str
 
 
+@dataclass(frozen=True)
+class Overview:
+    """One output: the middle sagittal, coronal and axial slices side by side."""
+
+    path: str
+
+
+Output = Slice | Overview
+
 _MAIN_OPTIONS = ("-n", "-s")
 _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 
@@ -93,7 +104,7 @@ _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 @dataclass(frozen=True)
 class Run:
     input: str
-    outputs: tuple[Slice, ...]
+    outputs: tuple[Output, ...]
     scale: float = 1.0
     nearest: bool = False
 
@@ -102,7 +113,7 @@ def parse(argv: list[str]) -> Run | Help:
     if not argv or argv[0] in ("-h", "--help"):
         return Help()
     tokens = iter(argv[1:])
-    outputs: list[Slice] = []
+    outputs: list[Output] = []
     scale = 1.0
     nearest = False
     seen: set[str] = set()
@@ -121,6 +132,9 @@ def parse(argv: list[str]) -> Run | Help:
         elif token in _SLICE_OPTIONS:
             position, path = _values(tokens, token, ("SLICE", "PNG"))
             outputs.append(Slice(_SLICE_OPTIONS[token], Position.parse(token, position), path))
+        elif token == "-a":
+            (path,) = _values(tokens, token, ("PNG",))
+            outputs.append(Overview(path))
         elif token.startswith("-"):
             raise OchreError(f"unknown option {token}")
         else:
