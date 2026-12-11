@@ -21,8 +21,8 @@ from ochre3d.render import ClipMode
 
 _HELP_TEMPLATE = """\
 usage: ochre3d BASE [--window LOW HIGH]
-               [{--label PATH | --intensity PATH} [--cmap CMAP] [--cycle] [--opacity A]
-                [--clip PATH] [--clip-labels V [V ...]]
+               [{--label PATH | --intensity PATH} [--cmap CMAP] [--cycle] [--reverse]
+                [--opacity A] [--clip PATH] [--clip-labels V [V ...]]
                 [--clip-mode {inside,outside}]]...
                -o OUTPUT
 
@@ -83,6 +83,11 @@ overlay options (apply to the overlay just before them, at most once each):
                     colours in line order as a cyclic colour map. Lines with index 0
                     are skipped and the other indices are ignored, so label 1 takes the
                     first remaining line's colour, label 2 the next, and so on.
+  --reverse         for an intensity overlay: run the colour map backwards, so the
+                    lowest non-zero value takes its top colour and the highest its
+                    bottom. Useful for a negative map, whose strongest (most negative)
+                    values then take the top colour. Works with a colour-stop file too;
+                    for a matplotlib name it is the same as adding _r, as in hot_r.
   --opacity A       the overlay's constant opacity, from 0 to 1. Default: 1.
   --clip PATH       clip the overlay to a clip mask: a whole-number image that limits
                     where the overlay shows and is never drawn. It may be the same file
@@ -164,6 +169,8 @@ class IntensityOverlay:
     path: str
     opacity: float = 1.0
     colour_map: str = "hot"
+    reverse: bool = False
+    """Run colour_map from position 1 to 0."""
     clip: Clip | None = None
 
 
@@ -219,6 +226,8 @@ def parse(argv: list[str]) -> Run | Help:
             _current_overlay(overlays, token).set(token, "colour_map", _values(tokens, token, 1)[0])
         elif token == "--cycle":
             _current_overlay(overlays, token).set(token, "cycle", True)
+        elif token == "--reverse":
+            _current_overlay(overlays, token).set(token, "reverse", True)
         elif token == "--clip":
             _current_overlay(overlays, token).set_clip(token, "path", _values(tokens, token, 1)[0])
         elif token == "--clip-mode":
@@ -283,6 +292,8 @@ class _OverlayInProgress:
                 raise UsageError(f"--cycle applies only to a label overlay, not {self.path}")
             if "colour_map" not in self.options:
                 raise UsageError(f"--cycle for overlay {self.path} needs --cmap with a label file")
+        if self.options.get("reverse") and self.kind is not IntensityOverlay:
+            raise UsageError(f"--reverse applies only to an intensity overlay, not {self.path}")
         if not self.clip_options:
             return self.kind(self.path, **self.options)
         if "path" not in self.clip_options:

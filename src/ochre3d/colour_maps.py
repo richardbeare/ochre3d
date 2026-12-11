@@ -404,15 +404,19 @@ SUGGESTED_INTENSITY_COLOUR_MAPS = ("hot", "autumn", "winter", "cool", "viridis")
 TABLE_SIZE = 256
 
 
-def intensity_colours(values: sitk.Image, opacity: float, colour_map: str) -> OverlayColours:
+def intensity_colours(
+    values: sitk.Image, opacity: float, colour_map: str, reverse: bool = False
+) -> OverlayColours:
     """Colour an intensity overlay with colour_map: a colour-stop file when it names an
     existing file, otherwise a matplotlib colour map name.
 
     Voxels with value 0 (or NaN) are transparent. Non-zero values map linearly from the lowest
     non-zero value (colour map position 0) to the highest (position 1); a single non-zero
-    value takes position 1.
+    value takes position 1. With reverse, the colour map runs from position 1 to 0 instead.
     """
     table = _intensity_colour_table(colour_map)
+    if reverse:
+        table = table[::-1]
     values = sitk.Cast(values, sitk.sitkFloat32)
     shown = (values != 0) & (values == values)  # NaN != NaN
     position = _position(values, shown)

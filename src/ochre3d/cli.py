@@ -124,7 +124,7 @@ def _coloured_overlay(overlay: Overlay, base: sitk.Image) -> OverlayColours:
     role = overlay.kind_name
     if isinstance(overlay, IntensityOverlay):
         values = _read_onto_base_grid(overlay.path, role, base, resample_linear)
-        return intensity_colours(values.image, overlay.opacity, overlay.colour_map)
+        return intensity_colours(values.image, overlay.opacity, overlay.colour_map, overlay.reverse)
     labels = _read_onto_base_grid(overlay.path, role, base, resample_nearest, label_values)
     # The labels as read, when resampling may have dropped some: missing labels are reported
     # from these, and lost ones are those resampling dropped.
