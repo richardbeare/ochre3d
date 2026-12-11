@@ -4,6 +4,7 @@ import sys
 
 import SimpleITK as sitk
 
+from ochre3d.annotations import with_right_marker
 from ochre3d.errors import OchreError
 from ochre3d.images import check_png_path, read_colour_volume, write_png
 from ochre3d.slicer_arguments import Help, Montage, Output, Overview, Position, Run, Slice, parse
@@ -49,13 +50,20 @@ def _picture(output: Output, volume: OrientedVolume, run: Run) -> sitk.Image:
             )
         case Montage(sample, width):
             indices = volume.indices_in_physical_order(AXIAL)[::sample]
-            pictures = [resize(volume.cut(AXIAL, i), run.scale, run.nearest) for i in indices]
+            pictures = [_annotated(volume, AXIAL, i, run) for i in indices]
             return tiled(pictures, max(1, width // pictures[0].GetWidth()))
 
 
 def _slice(volume: OrientedVolume, plane: Plane, position: Position, run: Run) -> sitk.Image:
-    picture = volume.cut(plane, position.index(volume.slice_count(plane)))
-    return resize(picture, run.scale, run.nearest)
+    return _annotated(volume, plane, position.index(volume.slice_count(plane)), run)
+
+
+def _annotated(volume: OrientedVolume, plane: Plane, index: int, run: Run) -> sitk.Image:
+    """The slice at index, resized, with its annotations drawn on at the final size."""
+    picture = resize(volume.cut(plane, index), run.scale, run.nearest)
+    if run.right_marker and plane in (AXIAL, CORONAL):
+        picture = with_right_marker(picture)
+    return picture
 
 
 def _fail(message: str) -> int:

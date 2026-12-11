@@ -11,7 +11,7 @@ from ochre3d.errors import OchreError
 from ochre3d.slices import AXIAL, CORONAL, SAGITTAL, Plane
 
 HELP = """\
-usage: ochre3d-slicer INPUT [-s SCALE] [-n] OUTPUT_OPTION [OUTPUT_OPTION]...
+usage: ochre3d-slicer INPUT [-s SCALE] [-n] [-u] OUTPUT_OPTION [OUTPUT_OPTION]...
 
 Write slices of a colour volume made by ochre3d as PNG pictures, in the style of FSL
 slicer. Slices are shown as FSL slicer shows them, in the radiological convention: the
@@ -27,6 +27,8 @@ main options (each at most once, before any output option; they apply to every o
                     are made square. Default 1.
   -n                use nearest-neighbour interpolation, so every pixel is a colour from
                     the volume. Default: linear.
+  -u                leave out the R that marks the patient's right at the bottom-left of
+                    axial and coronal slices.
 
 output options (any number, at least one; each writes one PNG):
   -x SLICE PNG      write a sagittal slice.
@@ -112,7 +114,7 @@ class Montage:
 
 Output = Slice | Overview | Montage
 
-_MAIN_OPTIONS = ("-n", "-s")
+_MAIN_OPTIONS = ("-n", "-s", "-u")
 _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 
 
@@ -122,6 +124,7 @@ class Run:
     outputs: tuple[Output, ...]
     scale: float = 1.0
     nearest: bool = False
+    right_marker: bool = True
 
 
 def parse(argv: list[str]) -> Run | Help:
@@ -131,6 +134,7 @@ def parse(argv: list[str]) -> Run | Help:
     outputs: list[Output] = []
     scale = 1.0
     nearest = False
+    right_marker = True
     seen: set[str] = set()
     for token in tokens:
         if token in _MAIN_OPTIONS:
@@ -141,6 +145,8 @@ def parse(argv: list[str]) -> Run | Help:
             seen.add(token)
         if token == "-n":
             nearest = True
+        elif token == "-u":
+            right_marker = False
         elif token == "-s":
             (text,) = _values(tokens, token, ("SCALE",))
             scale = _positive_number(token, text)
@@ -166,7 +172,7 @@ def parse(argv: list[str]) -> Run | Help:
             )
     if not outputs:
         raise OchreError("no output options given: add one such as -z 0.5 axial.png")
-    return Run(argv[0], tuple(outputs), scale, nearest)
+    return Run(argv[0], tuple(outputs), scale, nearest, right_marker)
 
 
 def _values(tokens, option: str, names: tuple[str, ...]) -> list[str]:

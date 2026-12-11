@@ -22,7 +22,7 @@ A second command in the package, `ochre3d-slicer`, modelled on FSL `slicer`: one
 8. As a researcher, I want `-s` to scale every output, and `-n` to use nearest neighbour instead of linear interpolation, so that I can control size and sharpness.
 9. As a researcher, I want `-a` to give the middle sagittal, coronal and axial slices in one PNG, so that I get a quick overview.
 10. As a researcher, I want `-A` (every axial slice) and `-S` (every n-th axial slice) montages no wider than a given width, so that I can check a whole volume at a glance.
-11. As a researcher, I want L/R letters on axial and coronal slices, turned off with `-u`, so that left and right can't be confused.
+11. As a researcher, I want an R marking the patient's right on axial and coronal slices, as FSL slicer draws it, turned off with `-u`, so that left and right can't be confused.
 12. As a researcher, I want `-L` to label each slice with its slice number, and `-c` to put a red dot at the top right, as slicer does.
 13. As a researcher, I want a clear error, and no files written, when the input isn't a colour volume or any option or output is wrong, so that a script never leaves half its pictures behind.
 
@@ -36,10 +36,10 @@ A second command in the package, `ochre3d-slicer`, modelled on FSL `slicer`: one
 - **Spacing correction and scale.** Each slice is resampled in-plane so that pixels are square at the smallest of its two in-plane spacings, then scaled by `-s` (any positive number, default 1), rounding sizes to whole pixels, at least 1. Linear interpolation per channel by default; nearest neighbour with `-n`.
 - **`-a`.** The slices at fraction 0.5 for sagittal, coronal, axial, side by side in that order, each centred vertically on a black background as tall as the tallest; with an odd difference the extra row goes below, as FSL slicer does.
 - **Montages.** `-A <width>` uses every axial slice; `-S <sample> <width>` every `<sample>`-th (whole number ≥ 1), starting at the most inferior. Slices go inferior to superior by physical direction, left to right in rows from the top-left. Columns = max(1, floor(width / slice width)), where slice width is after spacing correction and scaling; the montage is only as wide as the columns used. Black background. `-S` includes the last sampled slice whatever the width; FSL 6's `slicer` shows only floor(slices / sample) slices, or fills the last row's free slots, depending on the width, which is not copied.
-- **Annotations,** drawn after scaling so they stay sharp, with matplotlib's Agg renderer and its bundled DejaVu font (no new dependency): white text with a dark outline, about 1/12 of the slice height and at least 8 px.
-  - L/R letters at the left and right edges, centred vertically, on axial and coronal slices, including those in `-a` and montages. None on sagittal. `-u` turns them off.
+- **Annotations** follow FSL slicer's layout but are drawn readably: FSL 6 uses fixed 5-pixel bitmaps that don't grow with `-s`; ours are drawn after scaling, with matplotlib's Agg renderer and its bundled DejaVu font (no new dependency), as white text with a dark outline, about 1/12 of the slice's height and at least 8 px. Each slice is annotated before it is placed in `-a` or a montage, so annotations sit on the slice, not on padding.
+  - A single "R" at the bottom-left of each axial and coronal slice (the patient's right, in the radiological convention), including in `-a` and montages, as FSL draws it. No "L", and nothing on sagittal. `-u` turns it off.
   - `-L`: the slice number (the input voxel index) at the top-left of each slice, including each montage tile.
-  - `-c`: one red dot at the top-right of each PNG.
+  - `-c`: one red dot at the top-right of each PNG (FSL draws a 5-pixel cross); its size follows the same rule as the text.
 - **Writing.** Every output filename must end in `.png` (case ignored) and its directory must exist; all outputs are checked before any slice is cut, so a bad output means no files are written. PNGs are 8-bit RGB without alpha, written with SimpleITK. Existing files are overwritten.
 
 ## Testing Decisions

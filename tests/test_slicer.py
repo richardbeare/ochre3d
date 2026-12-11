@@ -41,7 +41,7 @@ def test_middle_axial_slice_has_anterior_at_top_and_patient_right_on_left(colour
     volume = colour_volume((4, 3, 5))
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-z", "0.5", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (3, 4, 3)
@@ -58,7 +58,7 @@ def test_axial_slice_of_ras_stored_volume_is_flipped_into_radiological_conventio
     volume = colour_volume((4, 3, 5), direction=RAS_STORED)
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-z", "0.5", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (3, 4, 3)
@@ -74,7 +74,7 @@ def test_axial_slice_is_cut_across_whichever_voxel_axis_runs_inferior_to_superio
     volume = colour_volume((4, 3, 5), direction=permuted)
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-z", "0.5", str(out)]) == 0
 
     picture = png(out)
     # j has 3 slices: floor(0.5 * 3) = 1. Rows run along i, columns along k.
@@ -93,7 +93,7 @@ def test_slightly_oblique_volume_is_sliced_like_its_nearest_plain_orientation(
     volume = colour_volume((4, 3, 5), direction=oblique)
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-z", "0.5", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (3, 4, 3)
@@ -113,7 +113,7 @@ def test_slice_position_counts_along_the_input_voxel_axis(colour_volume, tmp_pat
     volume = colour_volume((2, 2, 5), direction=K_INFERIOR)
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", position, str(out)]) == 0
+    assert main([volume, "-u", "-z", position, str(out)]) == 0
 
     assert png(out)[0, 0].tolist() == [0, 0, 50 * k]
 
@@ -134,7 +134,7 @@ def test_position_that_is_neither_a_fraction_nor_a_slice_number_is_an_error(
     volume = colour_volume((2, 2, 5))
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", position, str(out)]) == 1
+    assert main([volume, "-u", "-z", position, str(out)]) == 1
 
     assert_fails(capsys, "-z", position)
     assert not out.exists()
@@ -144,7 +144,7 @@ def test_slice_number_past_the_last_slice_is_an_error(colour_volume, tmp_path, c
     volume = colour_volume((2, 2, 5))
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "-5", str(out)]) == 1
+    assert main([volume, "-u", "-z", "-5", str(out)]) == 1
 
     assert_fails(capsys, "-z", "slice 5", "4")
     assert not out.exists()
@@ -157,7 +157,7 @@ def test_slice_with_anisotropic_spacing_gets_square_pixels_at_the_smaller_spacin
     volume = colour_volume((2, 4, 2), spacing=(1.0, 2.0, 3.0))
     out = tmp_path / "axial.png"
 
-    assert main([volume, "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-z", "0.5", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (8, 2, 3)
@@ -189,7 +189,7 @@ def test_input_that_is_not_a_colour_volume_is_an_error(tmp_path, capsys, array, 
     path = _write(tmp_path, array, is_vector)
     out = tmp_path / "axial.png"
 
-    assert main([path, "-z", "0.5", str(out)]) == 1
+    assert main([path, "-u", "-z", "0.5", str(out)]) == 1
 
     assert_fails(capsys, path, "colour volume", "ochre3d")
     assert not out.exists()
@@ -198,7 +198,7 @@ def test_input_that_is_not_a_colour_volume_is_an_error(tmp_path, capsys, array, 
 def test_missing_input_is_an_error(tmp_path, capsys):
     missing = str(tmp_path / "missing.nii.gz")
 
-    assert main([missing, "-z", "0.5", str(tmp_path / "axial.png")]) == 1
+    assert main([missing, "-u", "-z", "0.5", str(tmp_path / "axial.png")]) == 1
 
     assert_fails(capsys, missing, "does not exist")
 
@@ -207,7 +207,7 @@ def test_input_that_is_not_an_image_is_an_error(tmp_path, capsys):
     text = tmp_path / "notes.nii.gz"
     text.write_text("not an image")
 
-    assert main([str(text), "-z", "0.5", str(tmp_path / "axial.png")]) == 1
+    assert main([str(text), "-u", "-z", "0.5", str(tmp_path / "axial.png")]) == 1
 
     assert_fails(capsys, "cannot read", str(text))
 
@@ -218,7 +218,7 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    for option in ["-s", "-n", "-x", "-y", "-z", "-a", "-A", "-S"]:
+    for option in ["-s", "-n", "-u", "-x", "-y", "-z", "-a", "-A", "-S"]:
         assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
@@ -227,7 +227,7 @@ def test_each_output_option_writes_its_own_png(colour_volume, tmp_path):
     volume = colour_volume((2, 2, 5))
     first, second = tmp_path / "first.png", tmp_path / "second.png"
 
-    assert main([volume, "-z", "-1", str(first), "-z", "-3", str(second)]) == 0
+    assert main([volume, "-u", "-z", "-1", str(first), "-z", "-3", str(second)]) == 0
 
     assert png(first)[0, 0].tolist() == [0, 0, 50]
     assert png(second)[0, 0].tolist() == [0, 0, 150]
@@ -243,7 +243,7 @@ def test_no_output_option_is_an_error(colour_volume, capsys):
 def test_unknown_option_is_an_error_naming_it(colour_volume, tmp_path, capsys, option):
     out = tmp_path / "axial.png"
 
-    assert main([colour_volume((2, 2, 2)), option, "1", "-z", "0.5", str(out)]) == 1
+    assert main([colour_volume((2, 2, 2)), "-u", option, "1", "-z", "0.5", str(out)]) == 1
 
     assert_fails(capsys, f"unknown option {option}")
     assert not out.exists()
@@ -253,7 +253,7 @@ def test_second_input_is_an_error(colour_volume, tmp_path, capsys):
     volume = colour_volume((2, 2, 2))
     out = tmp_path / "axial.png"
 
-    assert main([volume, volume, "-z", "0.5", str(out)]) == 1
+    assert main([volume, "-u", volume, "-z", "0.5", str(out)]) == 1
 
     assert_fails(capsys, "one input", volume)
     assert not out.exists()
@@ -261,7 +261,7 @@ def test_second_input_is_an_error(colour_volume, tmp_path, capsys):
 
 @pytest.mark.parametrize("given", [["-z"], ["-z", "0.5"]], ids=["no-values", "one-value"])
 def test_output_option_missing_values_is_an_error(colour_volume, capsys, given):
-    assert main([colour_volume((2, 2, 2)), *given]) == 1
+    assert main([colour_volume((2, 2, 2)), "-u", *given]) == 1
 
     assert_fails(capsys, "-z", "needs")
 
@@ -271,7 +271,9 @@ def test_output_without_png_extension_is_an_error_and_nothing_is_written(
 ):
     good, bad = tmp_path / "good.png", tmp_path / "axial.jpg"
 
-    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+    assert (
+        main([colour_volume((2, 2, 2)), "-u", "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+    )
 
     assert_fails(capsys, str(bad), ".png")
     assert not good.exists() and not bad.exists()
@@ -282,7 +284,9 @@ def test_output_in_missing_directory_is_an_error_and_nothing_is_written(
 ):
     good, bad = tmp_path / "good.png", tmp_path / "nowhere" / "axial.png"
 
-    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+    assert (
+        main([colour_volume((2, 2, 2)), "-u", "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+    )
 
     assert_fails(capsys, str(bad), "does not exist")
     assert not good.exists()
@@ -292,7 +296,9 @@ def test_bad_slice_in_a_later_output_means_nothing_is_written(colour_volume, tmp
     good = tmp_path / "good.png"
     later = tmp_path / "later.png"
 
-    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "-9", str(later)]) == 1
+    assert (
+        main([colour_volume((2, 2, 2)), "-u", "-z", "0.5", str(good), "-z", "-9", str(later)]) == 1
+    )
 
     assert_fails(capsys, "slice 9")
     assert not good.exists()
@@ -302,7 +308,7 @@ def test_upper_case_extension_is_a_png_and_existing_files_are_overwritten(colour
     out = tmp_path / "AXIAL.PNG"
     out.write_text("old")
 
-    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(out)]) == 0
+    assert main([colour_volume((2, 2, 2)), "-u", "-z", "0.5", str(out)]) == 0
 
     assert png(out).shape == (2, 2, 3)
 
@@ -314,7 +320,7 @@ def test_middle_coronal_slice_has_superior_at_top_and_patient_right_on_left(
     volume = colour_volume((4, 3, 5))
     out = tmp_path / "coronal.png"
 
-    assert main([volume, "-y", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-y", "0.5", str(out)]) == 0
 
     picture = png(out)
     # floor(0.5 * 3) = slice 1, so green is 50 everywhere. Rows run down k, columns along i.
@@ -329,7 +335,7 @@ def test_middle_sagittal_slice_has_superior_at_top_and_anterior_on_right_as_fsl_
     volume = colour_volume((4, 3, 5))
     out = tmp_path / "sagittal.png"
 
-    assert main([volume, "-x", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-x", "0.5", str(out)]) == 0
 
     picture = png(out)
     # floor(0.5 * 4) = slice 2, so red is 100 everywhere. Rows run down k, columns back up j.
@@ -360,7 +366,7 @@ def test_coronal_and_sagittal_slices_follow_the_direction_matrix(
     volume = colour_volume((4, 3, 5), direction=direction)
     out = tmp_path / "slice.png"
 
-    assert main([volume, option, "0.5", str(out)]) == 0
+    assert main([volume, "-u", option, "0.5", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (*shape, 3)
@@ -379,7 +385,7 @@ def test_sagittal_and_coronal_positions_count_along_the_input_voxel_axis(
     volume = colour_volume((5, 5, 2), direction=RAS_STORED)
     out = tmp_path / "slice.png"
 
-    assert main([volume, option, position, str(out)]) == 0
+    assert main([volume, "-u", option, position, str(out)]) == 0
 
     assert (png(out)[..., channel] == 50).all()  # slice 1 of i (red) or j (green)
 
@@ -395,7 +401,7 @@ def test_each_plane_is_corrected_for_its_own_two_spacings(colour_volume, tmp_pat
     volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 3.0))
     out = tmp_path / "slice.png"
 
-    assert main([volume, option, "0.5", str(out)]) == 0
+    assert main([volume, "-u", option, "0.5", str(out)]) == 0
 
     assert png(out).shape == (*shape, 3)
 
@@ -404,7 +410,7 @@ def test_scale_two_doubles_each_output(colour_volume, tmp_path):
     volume = colour_volume((4, 3, 5))
     axial, sagittal = tmp_path / "axial.png", tmp_path / "sagittal.png"
 
-    assert main([volume, "-s", "2", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
+    assert main([volume, "-u", "-s", "2", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
 
     assert png(axial).shape == (6, 8, 3)
     assert png(sagittal).shape == (10, 6, 3)
@@ -414,7 +420,9 @@ def test_scale_half_halves_each_output_rounding_halves_up(colour_volume, tmp_pat
     volume = colour_volume((4, 3, 5))
     axial, sagittal = tmp_path / "axial.png", tmp_path / "sagittal.png"
 
-    assert main([volume, "-s", "0.5", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
+    assert (
+        main([volume, "-u", "-s", "0.5", "-z", "0.5", str(axial), "-x", "0.5", str(sagittal)]) == 0
+    )
 
     assert png(axial).shape == (2, 2, 3)  # 1.5 rows, 2 columns
     assert png(sagittal).shape == (3, 2, 3)  # 2.5 rows, 1.5 columns
@@ -423,7 +431,7 @@ def test_scale_half_halves_each_output_rounding_halves_up(colour_volume, tmp_pat
 def test_tiny_scale_still_gives_at_least_one_pixel(colour_volume, tmp_path):
     out = tmp_path / "axial.png"
 
-    assert main([colour_volume((4, 3, 5)), "-s", "0.01", "-z", "0.5", str(out)]) == 0
+    assert main([colour_volume((4, 3, 5)), "-u", "-s", "0.01", "-z", "0.5", str(out)]) == 0
 
     assert png(out).shape == (1, 1, 3)
 
@@ -432,7 +440,7 @@ def test_tiny_scale_still_gives_at_least_one_pixel(colour_volume, tmp_path):
 def test_scale_that_is_not_a_positive_number_is_an_error(colour_volume, tmp_path, capsys, scale):
     out = tmp_path / "axial.png"
 
-    assert main([colour_volume((2, 2, 2)), "-s", scale, "-z", "0.5", str(out)]) == 1
+    assert main([colour_volume((2, 2, 2)), "-u", "-s", scale, "-z", "0.5", str(out)]) == 1
 
     assert_fails(capsys, "-s", scale)
     assert not out.exists()
@@ -442,8 +450,8 @@ def test_nearest_neighbour_keeps_every_pixel_an_input_colour(colour_volume, tmp_
     volume = colour_volume((2, 2, 2))
     linear, nearest = tmp_path / "linear.png", tmp_path / "nearest.png"
 
-    assert main([volume, "-s", "2", "-z", "0.5", str(linear)]) == 0
-    assert main([volume, "-s", "2", "-n", "-z", "0.5", str(nearest)]) == 0
+    assert main([volume, "-u", "-s", "2", "-z", "0.5", str(linear)]) == 0
+    assert main([volume, "-u", "-s", "2", "-n", "-z", "0.5", str(nearest)]) == 0
 
     # Linear: the pixels either side of the boundary between i = 0 and i = 1 blend.
     assert np.abs(png(linear)[0, :, 0] - np.array([0, 12.5, 37.5, 50])).max() <= 1
@@ -456,28 +464,31 @@ def test_nearest_neighbour_applies_to_spacing_correction_too(colour_volume, tmp_
     out = tmp_path / "axial.png"
     volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 1.0))
 
-    assert main([volume, "-n", "-z", "0.5", str(out)]) == 0
+    assert main([volume, "-u", "-n", "-z", "0.5", str(out)]) == 0
 
     assert png(out)[:, 0, 1].tolist() == [0, 0, 50, 50]
 
 
-@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"]], ids=["-n", "-s"])
+@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"], ["-u"]], ids=["-n", "-s", "-u"])
 def test_main_option_after_an_output_option_is_an_error(
     colour_volume, tmp_path, capsys, main_option
 ):
     out = tmp_path / "axial.png"
 
-    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(out), *main_option]) == 1
+    assert main([colour_volume((2, 2, 2)), "-u", "-z", "0.5", str(out), *main_option]) == 1
 
     assert_fails(capsys, main_option[0], "before")
     assert not out.exists()
 
 
-@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"]], ids=["-n", "-s"])
+@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"], ["-u"]], ids=["-n", "-s", "-u"])
 def test_main_option_given_twice_is_an_error(colour_volume, tmp_path, capsys, main_option):
     out = tmp_path / "axial.png"
 
-    assert main([colour_volume((2, 2, 2)), *main_option, *main_option, "-z", "0.5", str(out)]) == 1
+    assert (
+        main([colour_volume((2, 2, 2)), "-u", *main_option, *main_option, "-z", "0.5", str(out)])
+        == 1
+    )
 
     assert_fails(capsys, main_option[0], "more than once")
 
@@ -489,8 +500,8 @@ def test_overview_puts_middle_sagittal_coronal_and_axial_slices_side_by_side(
     out = tmp_path / "overview.png"
     x, y, z = (tmp_path / f"{plane}.png" for plane in "xyz")
 
-    assert main([volume, "-a", str(out)]) == 0
-    assert main([volume, "-x", "0.5", str(x), "-y", "0.5", str(y), "-z", "0.5", str(z)]) == 0
+    assert main([volume, "-u", "-a", str(out)]) == 0
+    assert main([volume, "-u", "-x", "0.5", str(x), "-y", "0.5", str(y), "-z", "0.5", str(z)]) == 0
 
     picture = png(out)
     # Sagittal 5 by 3, coronal 5 by 4, axial 3 by 4: 11 wide, as tall as the tallest.
@@ -506,7 +517,7 @@ def test_overview_puts_the_odd_padding_row_below_as_fsl_does(colour_volume, tmp_
     volume = colour_volume((4, 2, 5))  # axial slice 2 rows tall, the others 5
     out = tmp_path / "overview.png"
 
-    assert main([volume, "-a", str(out)]) == 0
+    assert main([volume, "-u", "-a", str(out)]) == 0
 
     axial_column = png(out)[:, -1].tolist()
     assert [colour == [0, 0, 0] for colour in axial_column] == [True, False, False, True, True]
@@ -517,13 +528,13 @@ def test_overview_slices_are_spacing_corrected_and_scaled(colour_volume, tmp_pat
     volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 3.0))
     out = tmp_path / "overview.png"
 
-    assert main([volume, "-s", "2", "-a", str(out)]) == 0
+    assert main([volume, "-u", "-s", "2", "-a", str(out)]) == 0
 
     assert png(out).shape == (12, 12, 3)
 
 
 def test_overview_without_a_png_is_an_error(colour_volume, capsys):
-    assert main([colour_volume((2, 2, 2)), "-a"]) == 1
+    assert main([colour_volume((2, 2, 2)), "-u", "-a"]) == 1
 
     assert_fails(capsys, "-a needs PNG")
 
@@ -541,7 +552,7 @@ def test_montage_lays_out_every_axial_slice_inferior_to_superior_in_rows(colour_
     volume = colour_volume((2, 2, 5))
     out = tmp_path / "montage.png"
 
-    assert main([volume, "-A", "4", str(out)]) == 0
+    assert main([volume, "-u", "-A", "4", str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (6, 4, 3)
@@ -555,7 +566,7 @@ def test_montage_runs_inferior_to_superior_when_the_voxel_axis_runs_inferior(
     volume = colour_volume((2, 2, 5), direction=K_INFERIOR)
     out = tmp_path / "montage.png"
 
-    assert main([volume, "-A", "4", str(out)]) == 0
+    assert main([volume, "-u", "-A", "4", str(out)]) == 0
 
     assert tiles(png(out), 2, 2) == [[200, 150], [100, 50], [0, 0]]
 
@@ -571,7 +582,7 @@ def test_montage_runs_inferior_to_superior_when_the_voxel_axis_runs_inferior(
 def test_montage_width_sets_the_column_count(colour_volume, tmp_path, width, shape, layout):
     out = tmp_path / "montage.png"
 
-    assert main([colour_volume((2, 2, 5)), "-A", width, str(out)]) == 0
+    assert main([colour_volume((2, 2, 5)), "-u", "-A", width, str(out)]) == 0
 
     picture = png(out)
     assert picture.shape == (*shape, 3)
@@ -592,7 +603,10 @@ def test_sampled_montage_takes_every_nth_slice_from_the_most_inferior(
 ):
     out = tmp_path / "montage.png"
 
-    assert main([colour_volume((2, 2, 5), direction=direction), "-S", sample, "100", str(out)]) == 0
+    assert (
+        main([colour_volume((2, 2, 5), direction=direction), "-u", "-S", sample, "100", str(out)])
+        == 0
+    )
 
     assert tiles(png(out), 2, 2) == layout
 
@@ -614,7 +628,7 @@ def test_montage_sample_and_width_must_be_whole_numbers_of_at_least_one(
 ):
     out = tmp_path / "montage.png"
 
-    assert main([colour_volume((2, 2, 5)), *given, str(out)]) == 1
+    assert main([colour_volume((2, 2, 5)), "-u", *given, str(out)]) == 1
 
     assert_fails(capsys, named, "whole number", given[-1] if "WIDTH" in named else given[1])
     assert not out.exists()
@@ -622,7 +636,7 @@ def test_montage_sample_and_width_must_be_whole_numbers_of_at_least_one(
 
 @pytest.mark.parametrize("given", [["-A", "4"], ["-S", "2", "4"]], ids=["-A", "-S"])
 def test_montage_missing_values_is_an_error(colour_volume, capsys, given):
-    assert main([colour_volume((2, 2, 5)), *given]) == 1
+    assert main([colour_volume((2, 2, 5)), "-u", *given]) == 1
 
     assert_fails(capsys, given[0], "needs")
 
@@ -640,6 +654,109 @@ def test_montage_tiles_are_spacing_corrected_and_scaled_before_fitting_the_width
 ):
     out = tmp_path / "montage.png"
 
-    assert main([colour_volume((2, 2, 5), spacing=spacing), *options, str(out)]) == 0
+    assert main([colour_volume((2, 2, 5), spacing=spacing), "-u", *options, str(out)]) == 0
 
     assert png(out).shape == (*shape, 3)
+
+
+GREY = 128
+
+
+@pytest.fixture
+def grey_volume(tmp_path):
+    """Write a uniformly mid-grey colour volume of the given size (i, j, k); return its path."""
+
+    def write(size, spacing=(1.0, 1.0, 1.0), name="grey.nii.gz"):
+        colours = np.full((*reversed(size), 3), GREY, np.uint8)
+        image = sitk.GetImageFromArray(colours, isVector=True)
+        image.SetSpacing(spacing)
+        path = tmp_path / name
+        sitk.WriteImage(image, str(path))
+        return str(path)
+
+    return write
+
+
+def changed(picture):
+    """A boolean mask of the pixels that are no longer the volume's grey."""
+    return (picture != GREY).any(axis=-1)
+
+
+def assert_r_at_bottom_left(picture):
+    """Assert the picture is grey except for white text with a dark outline in its
+    bottom-left quarter."""
+    rows, columns = picture.shape[:2]
+    mask = changed(picture)
+    assert mask.any(), "nothing was drawn"
+    assert not mask[: rows // 2].any() and not mask[:, columns // 2 :].any()
+    drawn = picture[mask]
+    assert (drawn >= 250).all(axis=-1).any(), "no white text"
+    assert (drawn <= 40).all(axis=-1).any(), "no dark outline"
+
+
+def test_axial_slice_has_an_r_at_its_bottom_left(grey_volume, tmp_path):
+    out = tmp_path / "axial.png"
+
+    assert main([grey_volume((96, 96, 4)), "-z", "0.5", str(out)]) == 0
+
+    assert_r_at_bottom_left(png(out))
+
+
+def test_no_r_with_u(grey_volume, tmp_path):
+    out = tmp_path / "axial.png"
+
+    assert main([grey_volume((96, 96, 4)), "-u", "-z", "0.5", str(out)]) == 0
+
+    assert not changed(png(out)).any()
+
+
+def test_coronal_slice_has_an_r_and_sagittal_slice_has_none(grey_volume, tmp_path):
+    coronal, sagittal = tmp_path / "coronal.png", tmp_path / "sagittal.png"
+
+    assert main([grey_volume((96, 4, 96)), "-y", "0.5", str(coronal)]) == 0
+    assert main([grey_volume((4, 96, 96)), "-x", "0.5", str(sagittal)]) == 0
+
+    assert_r_at_bottom_left(png(coronal))
+    assert not changed(png(sagittal)).any()
+
+
+def drawn_height(picture):
+    rows = np.nonzero(changed(picture).any(axis=1))[0]
+    return rows.max() - rows.min() + 1
+
+
+def test_r_grows_with_the_picture_but_never_below_eight_pixels(grey_volume, tmp_path):
+    small, plain, scaled = (tmp_path / f"{name}.png" for name in ("small", "plain", "scaled"))
+
+    assert main([grey_volume((48, 48, 2)), "-z", "0.5", str(small)]) == 0
+    assert main([grey_volume((96, 96, 2)), "-z", "0.5", str(plain)]) == 0
+    assert main([grey_volume((96, 96, 2)), "-s", "3", "-z", "0.5", str(scaled)]) == 0
+
+    # 48 / 12 = 4 is below the 8 pixel minimum and 96 / 12 = 8 meets it; 288 / 12 = 24.
+    assert drawn_height(png(small)) == drawn_height(png(plain))
+    assert 2.5 < drawn_height(png(scaled)) / drawn_height(png(plain)) < 3.5
+
+
+def test_overview_marks_its_coronal_and_axial_slices_not_the_padding(grey_volume, tmp_path):
+    # Sagittal 96 by 48, coronal 96 by 64, axial 48 by 64 with 24 rows of black above and below.
+    out = tmp_path / "overview.png"
+
+    assert main([grey_volume((64, 48, 96)), "-a", str(out)]) == 0
+
+    picture = png(out)
+    assert not changed(picture[:, 0:48]).any()
+    assert_r_at_bottom_left(picture[:, 48:112])
+    assert_r_at_bottom_left(picture[24:72, 112:176])
+    assert (picture[np.r_[0:24, 72:96], 112:176] == 0).all()
+
+
+def test_every_montage_tile_has_its_own_r(grey_volume, tmp_path):
+    out = tmp_path / "montage.png"
+
+    assert main([grey_volume((64, 48, 3)), "-A", "128", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (96, 128, 3)  # two 48 by 64 tiles per row, two rows
+    for top, left in [(0, 0), (0, 64), (48, 0)]:
+        assert_r_at_bottom_left(picture[top : top + 48, left : left + 64])
+    assert (picture[48:96, 64:128] == 0).all()  # the free slot stays black
