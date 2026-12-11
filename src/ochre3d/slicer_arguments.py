@@ -11,7 +11,8 @@ from ochre3d.errors import OchreError
 from ochre3d.slices import AXIAL, CORONAL, SAGITTAL, Plane
 
 HELP = """\
-usage: ochre3d-slicer INPUT [-s SCALE] [-n] [-u] OUTPUT_OPTION [OUTPUT_OPTION]...
+usage: ochre3d-slicer INPUT [-L] [-s SCALE] [-n] [-u] [-c]
+                      OUTPUT_OPTION [OUTPUT_OPTION]...
 
 Write slices of a colour volume made by ochre3d as PNG pictures, in the style of FSL
 slicer. Slices are shown as FSL slicer shows them, in the radiological convention: the
@@ -23,12 +24,16 @@ its pixels are made square at the smaller in-plane spacing.
   INPUT             a colour volume: a 3D image of 8-bit RGB voxels, as ochre3d writes.
 
 main options (each at most once, before any output option; they apply to every output):
+  -L                label each slice at its top-left with its plane and slice number, as
+                    FSL slicer does: X, Y or Z (for -x, -y, -z) and the slice number
+                    counted from 0 as in ITK-SNAP, e.g. Z=7.
   -s SCALE          scale every picture by SCALE, any positive number, after its pixels
                     are made square. Default 1.
   -n                use nearest-neighbour interpolation, so every pixel is a colour from
                     the volume. Default: linear.
   -u                leave out the R that marks the patient's right at the bottom-left of
                     axial and coronal slices.
+  -c                add a red dot at the top-right of each picture.
 
 output options (any number, at least one; each writes one PNG):
   -x SLICE PNG      write a sagittal slice.
@@ -114,7 +119,7 @@ class Montage:
 
 Output = Slice | Overview | Montage
 
-_MAIN_OPTIONS = ("-n", "-s", "-u")
+_MAIN_OPTIONS = ("-L", "-c", "-n", "-s", "-u")
 _SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 
 
@@ -125,6 +130,8 @@ class Run:
     scale: float = 1.0
     nearest: bool = False
     right_marker: bool = True
+    slice_labels: bool = False
+    red_dot: bool = False
 
 
 def parse(argv: list[str]) -> Run | Help:
@@ -135,6 +142,8 @@ def parse(argv: list[str]) -> Run | Help:
     scale = 1.0
     nearest = False
     right_marker = True
+    slice_labels = False
+    red_dot = False
     seen: set[str] = set()
     for token in tokens:
         if token in _MAIN_OPTIONS:
@@ -147,6 +156,10 @@ def parse(argv: list[str]) -> Run | Help:
             nearest = True
         elif token == "-u":
             right_marker = False
+        elif token == "-L":
+            slice_labels = True
+        elif token == "-c":
+            red_dot = True
         elif token == "-s":
             (text,) = _values(tokens, token, ("SCALE",))
             scale = _positive_number(token, text)
@@ -172,7 +185,7 @@ def parse(argv: list[str]) -> Run | Help:
             )
     if not outputs:
         raise OchreError("no output options given: add one such as -z 0.5 axial.png")
-    return Run(argv[0], tuple(outputs), scale, nearest, right_marker)
+    return Run(argv[0], tuple(outputs), scale, nearest, right_marker, slice_labels, red_dot)
 
 
 def _values(tokens, option: str, names: tuple[str, ...]) -> list[str]:

@@ -218,7 +218,7 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    for option in ["-s", "-n", "-u", "-x", "-y", "-z", "-a", "-A", "-S"]:
+    for option in ["-L", "-s", "-n", "-u", "-c", "-x", "-y", "-z", "-a", "-A", "-S"]:
         assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
@@ -469,7 +469,11 @@ def test_nearest_neighbour_applies_to_spacing_correction_too(colour_volume, tmp_
     assert png(out)[:, 0, 1].tolist() == [0, 0, 50, 50]
 
 
-@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"], ["-u"]], ids=["-n", "-s", "-u"])
+@pytest.mark.parametrize(
+    "main_option",
+    [["-n"], ["-s", "2"], ["-u"], ["-L"], ["-c"]],
+    ids=["-n", "-s", "-u", "-L", "-c"],
+)
 def test_main_option_after_an_output_option_is_an_error(
     colour_volume, tmp_path, capsys, main_option
 ):
@@ -481,7 +485,11 @@ def test_main_option_after_an_output_option_is_an_error(
     assert not out.exists()
 
 
-@pytest.mark.parametrize("main_option", [["-n"], ["-s", "2"], ["-u"]], ids=["-n", "-s", "-u"])
+@pytest.mark.parametrize(
+    "main_option",
+    [["-n"], ["-s", "2"], ["-u"], ["-L"], ["-c"]],
+    ids=["-n", "-s", "-u", "-L", "-c"],
+)
 def test_main_option_given_twice_is_an_error(colour_volume, tmp_path, capsys, main_option):
     out = tmp_path / "axial.png"
 
@@ -666,10 +674,12 @@ GREY = 128
 def grey_volume(tmp_path):
     """Write a uniformly mid-grey colour volume of the given size (i, j, k); return its path."""
 
-    def write(size, spacing=(1.0, 1.0, 1.0), name="grey.nii.gz"):
+    def write(size, spacing=(1.0, 1.0, 1.0), direction=None, name="grey.nii.gz"):
         colours = np.full((*reversed(size), 3), GREY, np.uint8)
         image = sitk.GetImageFromArray(colours, isVector=True)
         image.SetSpacing(spacing)
+        if direction is not None:
+            image.SetDirection(direction)
         path = tmp_path / name
         sitk.WriteImage(image, str(path))
         return str(path)
@@ -760,3 +770,110 @@ def test_every_montage_tile_has_its_own_r(grey_volume, tmp_path):
     for top, left in [(0, 0), (0, 64), (48, 0)]:
         assert_r_at_bottom_left(picture[top : top + 48, left : left + 64])
     assert (picture[48:96, 64:128] == 0).all()  # the free slot stays black
+
+
+def assert_text_at_top_left(picture):
+    """Assert the picture is grey except for white text with a dark outline in its top-left
+    quarter."""
+    rows, columns = picture.shape[:2]
+    mask = changed(picture)
+    assert mask.any(), "nothing was drawn"
+    assert not mask[rows // 2 :].any() and not mask[:, columns // 2 :].any()
+    drawn = picture[mask]
+    assert (drawn >= 250).all(axis=-1).any(), "no white text"
+    assert (drawn <= 40).all(axis=-1).any(), "no dark outline"
+
+
+def labelled(grey_volume, tmp_path, option, position, direction=None, name="slice.png"):
+    """The picture of one slice of a 96-voxel grey cube with -L (and -u)."""
+    out = tmp_path / name
+    volume = grey_volume((96, 96, 96), direction=direction, name=f"grey-{name}.nii.gz")
+    assert main([volume, "-u", "-L", option, position, str(out)]) == 0
+    return png(out)
+
+
+def test_slice_number_is_drawn_at_the_top_left(grey_volume, tmp_path):
+    assert_text_at_top_left(labelled(grey_volume, tmp_path, "-z", "-7"))
+
+
+def test_slice_number_is_the_input_voxel_index_not_the_display_position(grey_volume, tmp_path):
+    plain = labelled(grey_volume, tmp_path, "-z", "-2", name="plain.png")
+    # k runs inferior, so voxel slice 2 is 93rd from the bottom; it is still labelled 2.
+    flipped = labelled(grey_volume, tmp_path, "-z", "-2", K_INFERIOR, name="flipped.png")
+    other = labelled(grey_volume, tmp_path, "-z", "-93", name="other.png")
+
+    assert (flipped == plain).all()
+    assert (other != plain).any()
+
+
+def test_slice_label_names_its_plane(grey_volume, tmp_path):
+    pictures = [
+        labelled(grey_volume, tmp_path, option, "-2", name=f"{option}.png")
+        for option in ("-x", "-y", "-z")
+    ]
+
+    for first, second in [(0, 1), (1, 2), (0, 2)]:
+        assert (pictures[first] != pictures[second]).any()
+
+
+def test_overview_labels_all_three_slices_on_the_slice_not_the_padding(grey_volume, tmp_path):
+    out = tmp_path / "overview.png"
+
+    # Sagittal 96 by 72, coronal 96 by 96, axial 72 by 96 with 12 rows of black above and
+    # below; each slice is wide enough for its label to stay in its top-left quarter.
+    assert main([grey_volume((96, 72, 96)), "-u", "-L", "-a", str(out)]) == 0
+
+    picture = png(out)
+    assert_text_at_top_left(picture[:, 0:72])
+    assert_text_at_top_left(picture[:, 72:168])
+    assert_text_at_top_left(picture[12:84, 168:264])
+    assert (picture[np.r_[0:12, 84:96], 168:264] == 0).all()
+
+
+def test_every_montage_tile_is_labelled_with_its_own_slice_number(grey_volume, tmp_path):
+    out = tmp_path / "montage.png"
+
+    assert main([grey_volume((64, 48, 3)), "-u", "-L", "-A", "128", str(out)]) == 0
+
+    picture = png(out)
+    tiles = [picture[top : top + 48, left : left + 64] for top, left in [(0, 0), (0, 64), (48, 0)]]
+    for tile in tiles:
+        assert_text_at_top_left(tile)
+    assert (tiles[0] != tiles[1]).any() and (tiles[1] != tiles[2]).any()
+
+
+def red(picture):
+    return (picture[..., 0] >= 200) & (picture[..., 1] <= 60) & (picture[..., 2] <= 60)
+
+
+def test_red_dot_is_drawn_at_the_top_right(grey_volume, tmp_path):
+    out = tmp_path / "axial.png"
+
+    assert main([grey_volume((96, 96, 4)), "-u", "-c", "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    mask = changed(picture)
+    assert red(picture).any()
+    assert not mask[48:].any() and not mask[:, :48].any()
+
+
+def test_red_dot_is_drawn_once_per_png_not_once_per_tile(grey_volume, tmp_path):
+    out = tmp_path / "montage.png"
+
+    assert main([grey_volume((64, 48, 4)), "-u", "-c", "-A", "128", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (96, 128, 3)  # four 48 by 64 tiles, two per row
+    mask = changed(picture)
+    assert red(picture).any()
+    assert not mask[24:].any() and not mask[:, :96].any()  # only the top-right corner
+
+
+def test_red_dot_grows_with_the_slice_not_the_whole_montage(grey_volume, tmp_path):
+    single, montage = tmp_path / "single.png", tmp_path / "montage.png"
+    volume = grey_volume((64, 48, 20))
+
+    assert main([volume, "-u", "-c", "-z", "0.5", str(single)]) == 0
+    assert main([volume, "-u", "-c", "-A", "64", str(montage)]) == 0  # 20 tiles in a column
+
+    assert red(png(single)).sum() == red(png(montage)).sum()

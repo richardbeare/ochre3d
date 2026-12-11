@@ -29,6 +29,34 @@ def with_right_marker(picture: sitk.Image) -> sitk.Image:
     return sitk.GetImageFromArray(_composite(colours, overlay), isVector=True)
 
 
+def with_slice_label(picture: sitk.Image, label: str) -> sitk.Image:
+    """The picture with label, such as Z=7, at its top-left, where FSL slicer's -L puts it."""
+    colours = sitk.GetArrayFromImage(picture)
+    height = text_height(colours.shape[0])
+    margin = max(1, round(height / 4))
+    baseline = colours.shape[0] - margin - height
+    overlay = _text_overlay(colours.shape[:2], label, height, (margin, baseline))
+    return sitk.GetImageFromArray(_composite(colours, overlay), isVector=True)
+
+
+def with_red_dot(picture: sitk.Image, slice_height: int) -> sitk.Image:
+    """The picture with a red dot at its top-right, where FSL slicer's -c puts it, sized
+    like text on a slice slice_height pixels tall."""
+    colours = sitk.GetArrayFromImage(picture)
+    diameter = text_height(slice_height)
+    margin = max(1, round(diameter / 4))
+    radius = diameter / 2
+    centre_row, centre_column = margin + radius, colours.shape[1] - margin - radius
+    rows, columns = np.indices(colours.shape[:2]) + 0.5  # pixel centres
+    distance = np.hypot(rows - centre_row, columns - centre_column)
+    # Antialiased edge: fully red inside, fading over one pixel at the rim.
+    alpha = np.clip(radius + 0.5 - distance, 0, 1)
+    overlay = np.zeros((*colours.shape[:2], 4))
+    overlay[..., 0] = 255
+    overlay[..., 3] = 255 * alpha
+    return sitk.GetImageFromArray(_composite(colours, overlay), isVector=True)
+
+
 def _text_overlay(
     shape: tuple[int, int], text: str, height: int, left_bottom: tuple[int, int]
 ) -> np.ndarray:

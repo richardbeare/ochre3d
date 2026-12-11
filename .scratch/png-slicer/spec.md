@@ -1,6 +1,6 @@
 # Spec: ochre3d-slicer, PNG slices of a colour volume
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
@@ -38,8 +38,8 @@ A second command in the package, `ochre3d-slicer`, modelled on FSL `slicer`: one
 - **Montages.** `-A <width>` uses every axial slice; `-S <sample> <width>` every `<sample>`-th (whole number ≥ 1), starting at the most inferior. Slices go inferior to superior by physical direction, left to right in rows from the top-left. Columns = max(1, floor(width / slice width)), where slice width is after spacing correction and scaling; the montage is only as wide as the columns used. Black background. `-S` includes the last sampled slice whatever the width; FSL 6's `slicer` shows only floor(slices / sample) slices, or fills the last row's free slots, depending on the width, which is not copied.
 - **Annotations** follow FSL slicer's layout but are drawn readably: FSL 6 uses fixed 5-pixel bitmaps that don't grow with `-s`; ours are drawn after scaling, with matplotlib's Agg renderer and its bundled DejaVu font (no new dependency), as white text with a dark outline, about 1/12 of the slice's height and at least 8 px. Each slice is annotated before it is placed in `-a` or a montage, so annotations sit on the slice, not on padding.
   - A single "R" at the bottom-left of each axial and coronal slice (the patient's right, in the radiological convention), including in `-a` and montages, as FSL draws it. No "L", and nothing on sagittal. `-u` turns it off.
-  - `-L`: the slice number (the input voxel index) at the top-left of each slice, including each montage tile.
-  - `-c`: one red dot at the top-right of each PNG (FSL draws a 5-pixel cross); its size follows the same rule as the text.
+  - `-L`: a label at the top-left of each slice, including all three of `-a` and each montage tile, in FSL's form: the plane's option letter and the slice number (the input voxel index), e.g. `Z=7`, `X=32`. The letter names the plane (`-x`, `-y`, `-z`), not a voxel axis, so it stays right for permuted volumes.
+  - `-c`: one red dot at the top-right of each PNG, once even in `-a` and montages, as FSL draws it; its diameter follows the text-size rule for one slice's height (the tallest, for `-a`), so a tall montage doesn't get a huge dot.
 - **Writing.** Every output filename must end in `.png` (case ignored) and its directory must exist; all outputs are checked before any slice is cut, so a bad output means no files are written. PNGs are 8-bit RGB without alpha, written with SimpleITK. Existing files are overwritten.
 
 ## Testing Decisions
