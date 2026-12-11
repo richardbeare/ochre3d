@@ -7,6 +7,16 @@ visualization tools (e.g. freeview, fsleyes, mrview, itksnap, etc). This
 tool allows you to create and "freeze" a view in a nifti image (viewable in
 itksnap) for later conversion to dicom.
 
+## Installation
+
+Until I put it onto pypi:
+
+```
+pip install git+https://github/richardbeare/ochre3d.git
+```
+
+Use your choice of virtual environments.
+
 ## Examples
 
 Sample command lines and results are in the [Examples](Examples/README.md)
