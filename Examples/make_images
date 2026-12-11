@@ -1,0 +1,12 @@
+ 1993  transformconvert example_func2highres.mat example_func.nii.gz highres.nii.gz flirt_import example_func2highres.xfm
+ 1994  ls -lrt
+ 1995  mrtransform ../stats/zstat1.nii.gz -linear example_func2highres.xfm zstat1_aligned.nii.gz
+ 1996  transformcalc example_func2highres.xfm  rigid example_func2highres_rigid.xfm
+ 1997  mrtransform ../stats/zstat1.nii.gz -linear example_func2highres_rigid.xfm
+ 1998  mrtransform ../stats/zstat1.nii.gz -linear example_func2highres_rigid.xfm zstat1_aligned.nii.gz
+ 1999  rm zstat1_aligned.nii.gz
+ 2000  mrtransform ../stats/zstat1.nii.gz -linear example_func2highres_rigid.xfm zstat1_aligned.nii.gz
+
+
+fslmaths zstat1_aligned.nii.gz -thr 3.1 zstat1_aligned_thr.nii.gz
+
