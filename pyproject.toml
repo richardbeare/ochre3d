@@ -12,6 +12,7 @@ dependencies = [
 
 [project.scripts]
 ochre3d = "ochre3d.cli:main"
+ochre3d-slicer = "ochre3d.slicer_cli:main"
 
 [dependency-groups]
 dev = [

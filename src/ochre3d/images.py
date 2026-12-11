@@ -29,6 +29,28 @@ def read_scalar_volume(path: str, role: str) -> sitk.Image:
     return image
 
 
+def read_colour_volume(path: str) -> sitk.Image:
+    """Read a colour volume (3D, 3-component, unsigned 8-bit), or fail naming the file."""
+    if not Path(path).is_file():
+        raise OchreError(f"colour volume {path} does not exist")
+    try:
+        image = sitk.ReadImage(path)
+    except RuntimeError:
+        raise OchreError(f"cannot read {path}: not an image SimpleITK can read") from None
+    if (
+        image.GetDimension() != 3
+        or image.GetNumberOfComponentsPerPixel() != 3
+        or image.GetPixelID() != sitk.sitkVectorUInt8
+    ):
+        raise OchreError(
+            f"{path} is not a colour volume: expected a 3D image with 8-bit RGB voxels, "
+            f"as ochre3d writes, but it is {image.GetDimension()}D with "
+            f"{image.GetNumberOfComponentsPerPixel()} {image.GetPixelIDTypeAsString()} "
+            "component(s) per voxel"
+        )
+    return image
+
+
 def on_same_grid(image: sitk.Image, base: sitk.Image) -> bool:
     """Whether image has the base image's size, and its spacing, origin and direction within
     the grid tolerance."""
@@ -120,3 +142,21 @@ def write_colour_volume(colour: sitk.Image, path: str) -> None:
     except RuntimeError:
         Path(path).unlink(missing_ok=True)
         raise OchreError(f"cannot write colour volume {path}") from None
+
+
+def check_png_path(path: str) -> None:
+    """Fail unless path names a PNG file in a directory that exists."""
+    if Path(path).suffix.lower() != ".png":
+        raise OchreError(f"output {path} must be a .png file")
+    directory = Path(path).parent
+    if not directory.is_dir():
+        raise OchreError(f"cannot write {path}: directory {directory} does not exist")
+
+
+def write_png(picture: sitk.Image, path: str) -> None:
+    """Write a 2D RGB picture to path as a PNG."""
+    try:
+        sitk.WriteImage(picture, path, imageIO="PNGImageIO")
+    except RuntimeError:
+        Path(path).unlink(missing_ok=True)
+        raise OchreError(f"cannot write {path}") from None

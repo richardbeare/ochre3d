@@ -1,0 +1,306 @@
+"""ochre3d-slicer: PNG slices of a colour volume."""
+
+import numpy as np
+import pytest
+import SimpleITK as sitk
+
+from ochre3d.slicer_cli import main
+
+RAS_STORED = (-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0)
+
+
+@pytest.fixture
+def colour_volume(tmp_path):
+    """Write a colour volume whose voxel (i, j, k) is (50 i, 50 j, 50 k); return its path."""
+
+    def write(size, spacing=(1.0, 1.0, 1.0), direction=None, name="vol.nii.gz"):
+        i, j, k = np.meshgrid(*(np.arange(n) for n in size), indexing="ij")
+        colours = np.stack([50 * i, 50 * j, 50 * k], axis=-1).astype(np.uint8)
+        # numpy order is (k, j, i) for SimpleITK
+        image = sitk.GetImageFromArray(colours.transpose(2, 1, 0, 3), isVector=True)
+        image.SetSpacing(spacing)
+        if direction is not None:
+            image.SetDirection(direction)
+        path = tmp_path / name
+        sitk.WriteImage(image, str(path))
+        return str(path)
+
+    return write
+
+
+def png(path):
+    """The PNG at path as a (row, column, 3) array, checking it is 8-bit RGB."""
+    image = sitk.ReadImage(str(path))
+    assert image.GetPixelID() == sitk.sitkVectorUInt8
+    assert image.GetNumberOfComponentsPerPixel() == 3
+    return sitk.GetArrayFromImage(image)
+
+
+def test_middle_axial_slice_has_anterior_at_top_and_patient_right_on_left(colour_volume, tmp_path):
+    # Identity direction: voxel i runs towards the patient's left, j towards posterior.
+    volume = colour_volume((4, 3, 5))
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (3, 4, 3)
+    # floor(0.5 * 5) = slice 2, so blue is 100 everywhere.
+    assert picture[0, 0].tolist() == [0, 0, 100]  # i = 0 (patient right), j = 0 (anterior)
+    assert picture[0, 3].tolist() == [150, 0, 100]
+    assert picture[2, 0].tolist() == [0, 100, 100]
+
+
+def test_axial_slice_of_ras_stored_volume_is_flipped_into_radiological_convention(
+    colour_volume, tmp_path
+):
+    # RAS-stored (as FSL writes): voxel i runs towards the patient's right, j anterior.
+    volume = colour_volume((4, 3, 5), direction=RAS_STORED)
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (3, 4, 3)
+    assert picture[0, 0].tolist() == [150, 100, 100]  # i = 3 (patient right), j = 2 (anterior)
+    assert picture[2, 3].tolist() == [0, 0, 100]
+
+
+def test_axial_slice_is_cut_across_whichever_voxel_axis_runs_inferior_to_superior(
+    colour_volume, tmp_path
+):
+    # Voxel i runs posterior, j superior, k towards the patient's left.
+    permuted = (0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    volume = colour_volume((4, 3, 5), direction=permuted)
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    # j has 3 slices: floor(0.5 * 3) = 1. Rows run along i, columns along k.
+    assert picture.shape == (4, 5, 3)
+    assert picture[0, 0].tolist() == [0, 50, 0]
+    assert picture[0, 4].tolist() == [0, 50, 200]
+    assert picture[3, 0].tolist() == [150, 50, 0]
+
+
+def test_slightly_oblique_volume_is_sliced_like_its_nearest_plain_orientation(
+    colour_volume, tmp_path
+):
+    # RAS-stored, rotated 10 degrees about the inferior-superior axis.
+    c, s = np.cos(np.radians(10)), np.sin(np.radians(10))
+    oblique = (-c, s, 0.0, -s, -c, 0.0, 0.0, 0.0, 1.0)
+    volume = colour_volume((4, 3, 5), direction=oblique)
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (3, 4, 3)
+    assert picture[0, 0].tolist() == [150, 100, 100]
+    assert picture[2, 3].tolist() == [0, 0, 100]
+
+
+# Voxel k runs inferior, so display order (inferior to superior) is the reverse of k.
+K_INFERIOR = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0)
+
+
+@pytest.mark.parametrize(
+    ("position", "k"),
+    [("-1", 1), ("-4", 4), ("0.2", 1), ("0.99", 4), ("1", 4)],
+)
+def test_slice_position_counts_along_the_input_voxel_axis(colour_volume, tmp_path, position, k):
+    volume = colour_volume((2, 2, 5), direction=K_INFERIOR)
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", position, str(out)]) == 0
+
+    assert png(out)[0, 0].tolist() == [0, 0, 50 * k]
+
+
+def assert_fails(capsys, *expected):
+    """Assert the run printed one ochre3d-slicer error line containing each expected text."""
+    err = capsys.readouterr().err
+    assert err.startswith("ochre3d-slicer: error: "), err
+    assert err.count("\n") == 1, err
+    for text in expected:
+        assert text in err, err
+
+
+@pytest.mark.parametrize("position", ["0", "-0", "1.5", "-1.5", "half"])
+def test_position_that_is_neither_a_fraction_nor_a_slice_number_is_an_error(
+    colour_volume, tmp_path, capsys, position
+):
+    volume = colour_volume((2, 2, 5))
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", position, str(out)]) == 1
+
+    assert_fails(capsys, "-z", position)
+    assert not out.exists()
+
+
+def test_slice_number_past_the_last_slice_is_an_error(colour_volume, tmp_path, capsys):
+    volume = colour_volume((2, 2, 5))
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "-5", str(out)]) == 1
+
+    assert_fails(capsys, "-z", "slice 5", "4")
+    assert not out.exists()
+
+
+def test_slice_with_anisotropic_spacing_gets_square_pixels_at_the_smaller_spacing(
+    colour_volume, tmp_path
+):
+    # i spacing 1 mm, j spacing 2 mm: each j voxel becomes two rows, linearly interpolated.
+    volume = colour_volume((2, 4, 2), spacing=(1.0, 2.0, 3.0))
+    out = tmp_path / "axial.png"
+
+    assert main([volume, "-z", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (8, 2, 3)
+    assert picture[:, 0, 0].tolist() == [0] * 8
+    assert picture[:, 1, 0].tolist() == [50] * 8
+    # Row centres sit a quarter and three quarters of the way through each j voxel.
+    expected_green = [0, 12.5, 37.5, 62.5, 87.5, 112.5, 137.5, 150]
+    assert np.abs(picture[:, 0, 1] - np.array(expected_green)).max() <= 1
+
+
+def _write(tmp_path, array, is_vector, name="input.nrrd"):
+    path = tmp_path / name
+    sitk.WriteImage(sitk.GetImageFromArray(array, isVector=is_vector), str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("array", "is_vector"),
+    [
+        (np.zeros((2, 2, 2), np.uint8), False),  # scalar, e.g. an MRI
+        (np.zeros((2, 2, 2, 4), np.uint8), True),  # RGBA
+        (np.zeros((2, 2, 2, 3), np.float32), True),  # RGB but not 8-bit
+        (np.zeros((2, 2, 3), np.uint8), True),  # a 2D RGB picture
+        (np.zeros((2, 2, 2, 2), np.uint8), False),  # 4D
+    ],
+    ids=["scalar", "rgba", "float-rgb", "2d-rgb", "4d"],
+)
+def test_input_that_is_not_a_colour_volume_is_an_error(tmp_path, capsys, array, is_vector):
+    path = _write(tmp_path, array, is_vector)
+    out = tmp_path / "axial.png"
+
+    assert main([path, "-z", "0.5", str(out)]) == 1
+
+    assert_fails(capsys, path, "colour volume", "ochre3d")
+    assert not out.exists()
+
+
+def test_missing_input_is_an_error(tmp_path, capsys):
+    missing = str(tmp_path / "missing.nii.gz")
+
+    assert main([missing, "-z", "0.5", str(tmp_path / "axial.png")]) == 1
+
+    assert_fails(capsys, missing, "does not exist")
+
+
+def test_input_that_is_not_an_image_is_an_error(tmp_path, capsys):
+    text = tmp_path / "notes.nii.gz"
+    text.write_text("not an image")
+
+    assert main([str(text), "-z", "0.5", str(tmp_path / "axial.png")]) == 1
+
+    assert_fails(capsys, "cannot read", str(text))
+
+
+@pytest.mark.parametrize("argv", [[], ["-h"], ["--help"]], ids=["no-arguments", "-h", "--help"])
+def test_help_prints_usage_and_succeeds(capsys, argv):
+    assert main(argv) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("usage: ochre3d-slicer INPUT")
+    assert "\n  -z " in out
+    assert all(len(line) <= 88 for line in out.splitlines())
+
+
+def test_each_output_option_writes_its_own_png(colour_volume, tmp_path):
+    volume = colour_volume((2, 2, 5))
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+
+    assert main([volume, "-z", "-1", str(first), "-z", "-3", str(second)]) == 0
+
+    assert png(first)[0, 0].tolist() == [0, 0, 50]
+    assert png(second)[0, 0].tolist() == [0, 0, 150]
+
+
+def test_no_output_option_is_an_error(colour_volume, capsys):
+    assert main([colour_volume((2, 2, 2))]) == 1
+
+    assert_fails(capsys, "no output")
+
+
+@pytest.mark.parametrize("option", ["-l", "-i", "-e", "-t", "-q", "--window"])
+def test_unknown_option_is_an_error_naming_it(colour_volume, tmp_path, capsys, option):
+    out = tmp_path / "axial.png"
+
+    assert main([colour_volume((2, 2, 2)), option, "1", "-z", "0.5", str(out)]) == 1
+
+    assert_fails(capsys, f"unknown option {option}")
+    assert not out.exists()
+
+
+def test_second_input_is_an_error(colour_volume, tmp_path, capsys):
+    volume = colour_volume((2, 2, 2))
+    out = tmp_path / "axial.png"
+
+    assert main([volume, volume, "-z", "0.5", str(out)]) == 1
+
+    assert_fails(capsys, "one input", volume)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("given", [["-z"], ["-z", "0.5"]], ids=["no-values", "one-value"])
+def test_output_option_missing_values_is_an_error(colour_volume, capsys, given):
+    assert main([colour_volume((2, 2, 2)), *given]) == 1
+
+    assert_fails(capsys, "-z", "needs")
+
+
+def test_output_without_png_extension_is_an_error_and_nothing_is_written(
+    colour_volume, tmp_path, capsys
+):
+    good, bad = tmp_path / "good.png", tmp_path / "axial.jpg"
+
+    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+
+    assert_fails(capsys, str(bad), ".png")
+    assert not good.exists() and not bad.exists()
+
+
+def test_output_in_missing_directory_is_an_error_and_nothing_is_written(
+    colour_volume, tmp_path, capsys
+):
+    good, bad = tmp_path / "good.png", tmp_path / "nowhere" / "axial.png"
+
+    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "0.5", str(bad)]) == 1
+
+    assert_fails(capsys, str(bad), "does not exist")
+    assert not good.exists()
+
+
+def test_bad_slice_in_a_later_output_means_nothing_is_written(colour_volume, tmp_path, capsys):
+    good = tmp_path / "good.png"
+    later = tmp_path / "later.png"
+
+    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(good), "-z", "-9", str(later)]) == 1
+
+    assert_fails(capsys, "slice 9")
+    assert not good.exists()
+
+
+def test_upper_case_extension_is_a_png_and_existing_files_are_overwritten(colour_volume, tmp_path):
+    out = tmp_path / "AXIAL.PNG"
+    out.write_text("old")
+
+    assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(out)]) == 0
+
+    assert png(out).shape == (2, 2, 3)

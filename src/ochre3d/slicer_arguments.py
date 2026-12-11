@@ -1,0 +1,107 @@
+"""Turn the ochre3d-slicer command line into a description of the run.
+
+The command line follows FSL slicer's: the input, main options, then output options, each
+naming its own PNG. Like ochre3d's, it is read by hand.
+"""
+
+import math
+from dataclasses import dataclass
+
+from ochre3d.errors import OchreError
+
+HELP = """\
+usage: ochre3d-slicer INPUT [OUTPUT OPTION]...
+
+Write slices of a colour volume made by ochre3d as PNG pictures, in the style of FSL
+slicer. Slices are shown in the radiological convention (the patient's right on the
+picture's left; anterior at the top of axial slices). Each is cut across whichever voxel
+axis is closest to its anatomical axis, and its pixels are made square at the smaller
+in-plane spacing.
+
+  INPUT             a colour volume: a 3D image of 8-bit RGB voxels, as ochre3d writes.
+
+output options (any number, at least one; each writes one PNG):
+  -z SLICE PNG      write an axial slice. Both kinds of SLICE count along the volume's
+                    voxel axis closest to inferior-superior: above 0 (at most 1) it is a
+                    fraction of the way along it; below 0, -SLICE is a slice number,
+                    counted from 0 as in ITK-SNAP.
+"""
+
+
+@dataclass(frozen=True)
+class Help:
+    text: str = HELP
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where to slice: a fraction of the way along the axis, or a slice number."""
+
+    option: str
+    fraction: float | None = None
+    number: int | None = None
+
+    @classmethod
+    def parse(cls, option: str, text: str) -> "Position":
+        try:
+            value = float(text)
+        except ValueError:
+            value = math.nan
+        if 0 < value <= 1:
+            return cls(option, fraction=value)
+        if value < 0 and value.is_integer():
+            return cls(option, number=int(-value))
+        raise OchreError(
+            f"{option} position must be a fraction above 0 and at most 1, or a negative "
+            f"slice number; got {text}"
+        )
+
+    def index(self, count: int) -> int:
+        if self.fraction is not None:
+            return min(math.floor(self.fraction * count), count - 1)
+        if self.number >= count:
+            raise OchreError(
+                f"{self.option} asks for slice {self.number}, but the last slice is {count - 1}"
+            )
+        return self.number
+
+
+@dataclass(frozen=True)
+class Slice:
+    """One output: a single slice written to path."""
+
+    position: Position
+    path: str
+
+
+@dataclass(frozen=True)
+class Run:
+    input: str
+    outputs: tuple[Slice, ...]
+
+
+def parse(argv: list[str]) -> Run | Help:
+    if not argv or argv[0] in ("-h", "--help"):
+        return Help()
+    tokens = iter(argv[1:])
+    outputs: list[Slice] = []
+    for token in tokens:
+        if token == "-z":
+            position, path = _values(tokens, token, ("SLICE", "PNG"))
+            outputs.append(Slice(Position.parse(token, position), path))
+        elif token.startswith("-"):
+            raise OchreError(f"unknown option {token}")
+        else:
+            raise OchreError(
+                f"ochre3d-slicer takes one input, {argv[0]}, but was also given {token}"
+            )
+    if not outputs:
+        raise OchreError("no output options given: add one such as -z 0.5 axial.png")
+    return Run(argv[0], tuple(outputs))
+
+
+def _values(tokens, option: str, names: tuple[str, ...]) -> list[str]:
+    values = [next(tokens, None) for _ in names]
+    if None in values:
+        raise OchreError(f"{option} needs {' '.join(names)}")
+    return values

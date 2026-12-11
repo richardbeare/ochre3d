@@ -8,6 +8,8 @@ Blocked by: 01
 
 - [ ] `-s 2` doubles each output's size; `-s 0.5` halves it, rounding to whole pixels
 - [ ] `-s` with zero, a negative or a non-number is an error
+- [ ] A main option after an output option, and a repeated main option, are errors naming it (moved from 01)
+- [ ] `--help` lists `-s` and `-n`
 - [ ] Without `-n` edges blend (linear); with `-n` every pixel is a colour from the input
 
 ## Comments
