@@ -21,8 +21,12 @@ class Plane:
     columns: tuple[int, int]
 
 
-# Radiological convention: patient's right on the picture's left, anterior at the top.
+# Radiological convention: patient's right on the picture's left (axial and coronal);
+# anterior at the top of axial slices, superior at the top of the others.
 AXIAL = Plane(across=SUPERIOR, rows=(POSTERIOR, +1), columns=(LEFT, +1))
+CORONAL = Plane(across=POSTERIOR, rows=(SUPERIOR, -1), columns=(LEFT, +1))
+# Sagittal slices have anterior on the right, as FSL slicer shows them.
+SAGITTAL = Plane(across=LEFT, rows=(SUPERIOR, -1), columns=(POSTERIOR, -1))
 
 
 @dataclass(frozen=True)

@@ -218,7 +218,8 @@ def test_help_prints_usage_and_succeeds(capsys, argv):
 
     out = capsys.readouterr().out
     assert out.startswith("usage: ochre3d-slicer INPUT")
-    assert "\n  -z " in out
+    for option in ["-x", "-y", "-z"]:
+        assert f"\n  {option} " in out
     assert all(len(line) <= 88 for line in out.splitlines())
 
 
@@ -304,3 +305,96 @@ def test_upper_case_extension_is_a_png_and_existing_files_are_overwritten(colour
     assert main([colour_volume((2, 2, 2)), "-z", "0.5", str(out)]) == 0
 
     assert png(out).shape == (2, 2, 3)
+
+
+def test_middle_coronal_slice_has_superior_at_top_and_patient_right_on_left(
+    colour_volume, tmp_path
+):
+    # Identity direction: i runs towards the patient's left, j posterior, k superior.
+    volume = colour_volume((4, 3, 5))
+    out = tmp_path / "coronal.png"
+
+    assert main([volume, "-y", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    # floor(0.5 * 3) = slice 1, so green is 50 everywhere. Rows run down k, columns along i.
+    assert picture.shape == (5, 4, 3)
+    assert picture[0, 0].tolist() == [0, 50, 200]  # i = 0 (patient right), k = 4 (superior)
+    assert picture[4, 3].tolist() == [150, 50, 0]
+
+
+def test_middle_sagittal_slice_has_superior_at_top_and_anterior_on_right_as_fsl_does(
+    colour_volume, tmp_path
+):
+    volume = colour_volume((4, 3, 5))
+    out = tmp_path / "sagittal.png"
+
+    assert main([volume, "-x", "0.5", str(out)]) == 0
+
+    picture = png(out)
+    # floor(0.5 * 4) = slice 2, so red is 100 everywhere. Rows run down k, columns back up j.
+    assert picture.shape == (5, 3, 3)
+    assert picture[0, 0].tolist() == [100, 100, 200]  # j = 2 (posterior), k = 4 (superior)
+    assert picture[4, 2].tolist() == [100, 0, 0]  # j = 0 (anterior), k = 0 (inferior)
+
+
+PERMUTED = (0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)  # i posterior, j superior, k left
+
+
+@pytest.mark.parametrize(
+    ("option", "direction", "shape", "corners"),
+    [
+        # RAS-stored: i runs to the patient's right, j anterior.
+        ("-y", RAS_STORED, (5, 4), {(0, 0): [150, 50, 200], (4, 3): [0, 50, 0]}),
+        ("-x", RAS_STORED, (5, 3), {(0, 0): [100, 0, 200], (4, 2): [100, 100, 0]}),
+        # Coronal cuts across i (4 slices: i = 2); rows run down j, columns along k.
+        ("-y", PERMUTED, (3, 5), {(0, 0): [100, 100, 0], (2, 4): [100, 0, 200]}),
+        # Sagittal cuts across k (5 slices: k = 2); rows run down j, columns back along i.
+        ("-x", PERMUTED, (3, 4), {(0, 0): [150, 100, 100], (2, 3): [0, 0, 100]}),
+    ],
+    ids=["coronal-ras", "sagittal-ras", "coronal-permuted", "sagittal-permuted"],
+)
+def test_coronal_and_sagittal_slices_follow_the_direction_matrix(
+    colour_volume, tmp_path, option, direction, shape, corners
+):
+    volume = colour_volume((4, 3, 5), direction=direction)
+    out = tmp_path / "slice.png"
+
+    assert main([volume, option, "0.5", str(out)]) == 0
+
+    picture = png(out)
+    assert picture.shape == (*shape, 3)
+    for (row, column), colour in corners.items():
+        assert picture[row, column].tolist() == colour
+
+
+@pytest.mark.parametrize(
+    ("option", "position", "channel"),
+    [("-x", "-1", 0), ("-x", "0.2", 0), ("-y", "-1", 1), ("-y", "0.2", 1)],
+)
+def test_sagittal_and_coronal_positions_count_along_the_input_voxel_axis(
+    colour_volume, tmp_path, option, position, channel
+):
+    # RAS-stored, so i and j both run against the display order.
+    volume = colour_volume((5, 5, 2), direction=RAS_STORED)
+    out = tmp_path / "slice.png"
+
+    assert main([volume, option, position, str(out)]) == 0
+
+    assert (png(out)[..., channel] == 50).all()  # slice 1 of i (red) or j (green)
+
+
+@pytest.mark.parametrize(
+    ("option", "shape"),
+    [("-y", (6, 2)), ("-x", (3, 2))],
+    ids=["coronal", "sagittal"],
+)
+def test_each_plane_is_corrected_for_its_own_two_spacings(colour_volume, tmp_path, option, shape):
+    # Spacing 1, 2, 3 mm along i, j, k. Coronal (i by k) gets 1 mm pixels: 3 rows per k
+    # voxel. Sagittal (j by k) gets 2 mm pixels: 1.5 rows per k voxel, 1 column per j.
+    volume = colour_volume((2, 2, 2), spacing=(1.0, 2.0, 3.0))
+    out = tmp_path / "slice.png"
+
+    assert main([volume, option, "0.5", str(out)]) == 0
+
+    assert png(out).shape == (*shape, 3)

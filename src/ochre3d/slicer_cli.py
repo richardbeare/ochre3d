@@ -5,7 +5,7 @@ import sys
 from ochre3d.errors import OchreError
 from ochre3d.images import check_png_path, read_colour_volume, write_png
 from ochre3d.slicer_arguments import Help, parse
-from ochre3d.slices import AXIAL, OrientedVolume, square_pixels
+from ochre3d.slices import OrientedVolume, square_pixels
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,7 +20,9 @@ def main(argv: list[str] | None = None) -> int:
         volume = OrientedVolume(read_colour_volume(run.input))
         # Every picture is made before any is written, so a failing run writes nothing.
         pictures = [
-            square_pixels(volume.cut(AXIAL, output.position.index(volume.slice_count(AXIAL))))
+            square_pixels(
+                volume.cut(output.plane, output.position.index(volume.slice_count(output.plane)))
+            )
             for output in run.outputs
         ]
         for output, picture in zip(run.outputs, pictures, strict=True):

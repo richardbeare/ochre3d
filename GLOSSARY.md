@@ -61,7 +61,7 @@ The result of compositing: a 3D image with an RGB value at each voxel, viewable 
 _Avoid_: colour image, RGB image, overlay
 
 **Radiological convention**:
-Showing slices as if facing the patient: the patient's left on the right of the picture, superior at the top of coronal and sagittal slices, anterior at the top of axial slices.
+Showing slices as if facing the patient: the patient's left on the right of the picture, superior at the top of coronal and sagittal slices, anterior at the top of axial slices and on the right of sagittal slices (as FSL slicer shows them).
 _Avoid_: radiological orientation, viewer orientation
 
 **Montage**:

@@ -8,23 +8,28 @@ import math
 from dataclasses import dataclass
 
 from ochre3d.errors import OchreError
+from ochre3d.slices import AXIAL, CORONAL, SAGITTAL, Plane
 
 HELP = """\
 usage: ochre3d-slicer INPUT [OUTPUT OPTION]...
 
 Write slices of a colour volume made by ochre3d as PNG pictures, in the style of FSL
-slicer. Slices are shown in the radiological convention (the patient's right on the
-picture's left; anterior at the top of axial slices). Each is cut across whichever voxel
-axis is closest to its anatomical axis, and its pixels are made square at the smaller
-in-plane spacing.
+slicer. Slices are shown as FSL slicer shows them, in the radiological convention: the
+patient's right on the picture's left in axial and coronal slices, anterior on the right
+in sagittal slices; anterior at the top of axial slices, superior at the top of the
+others. Each is cut across whichever voxel axis is closest to its anatomical axis, and
+its pixels are made square at the smaller in-plane spacing.
 
   INPUT             a colour volume: a 3D image of 8-bit RGB voxels, as ochre3d writes.
 
 output options (any number, at least one; each writes one PNG):
-  -z SLICE PNG      write an axial slice. Both kinds of SLICE count along the volume's
-                    voxel axis closest to inferior-superior: above 0 (at most 1) it is a
-                    fraction of the way along it; below 0, -SLICE is a slice number,
-                    counted from 0 as in ITK-SNAP.
+  -x SLICE PNG      write a sagittal slice.
+  -y SLICE PNG      write a coronal slice.
+  -z SLICE PNG      write an axial slice.
+                    SLICE counts along the volume's voxel axis closest to the slice's
+                    anatomical axis (left-right, posterior-anterior, inferior-superior):
+                    above 0 (at most 1) it is a fraction of the way along it; below 0,
+                    -SLICE is a slice number, counted from 0 as in ITK-SNAP.
 """
 
 
@@ -68,10 +73,14 @@ class Position:
 
 @dataclass(frozen=True)
 class Slice:
-    """One output: a single slice written to path."""
+    """One output: a single slice in plane written to path."""
 
+    plane: Plane
     position: Position
     path: str
+
+
+_SLICE_OPTIONS = {"-x": SAGITTAL, "-y": CORONAL, "-z": AXIAL}
 
 
 @dataclass(frozen=True)
@@ -86,9 +95,9 @@ def parse(argv: list[str]) -> Run | Help:
     tokens = iter(argv[1:])
     outputs: list[Slice] = []
     for token in tokens:
-        if token == "-z":
+        if token in _SLICE_OPTIONS:
             position, path = _values(tokens, token, ("SLICE", "PNG"))
-            outputs.append(Slice(Position.parse(token, position), path))
+            outputs.append(Slice(_SLICE_OPTIONS[token], Position.parse(token, position), path))
         elif token.startswith("-"):
             raise OchreError(f"unknown option {token}")
         else:
