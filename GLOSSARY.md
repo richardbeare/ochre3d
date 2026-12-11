@@ -1,6 +1,6 @@
 # ochre3d
 
-A command-line tool that combines 3D medical images by **Duff-Porter compositing** into a **colour volume**.
+Command-line tools that combine 3D medical images by **Duff-Porter compositing** into a **colour volume**, and cut slices of a **colour volume** into PNG images.
 
 ## Language
 
@@ -57,5 +57,13 @@ A **colour map** for a **label overlay** that names a colour for each listed lab
 _Avoid_: non-sequential colour map, lookup table, LUT
 
 **Colour volume**:
-The output: a 3D image with an RGB value at each voxel, viewable in ITK-SNAP.
+The result of compositing: a 3D image with an RGB value at each voxel, viewable in ITK-SNAP, and the only input slices are cut from.
 _Avoid_: colour image, RGB image, overlay
+
+**Radiological convention**:
+Showing slices as if facing the patient: the patient's left on the right of the picture, superior at the top of coronal and sagittal slices, anterior at the top of axial slices.
+_Avoid_: radiological orientation, viewer orientation
+
+**Montage**:
+One PNG image holding many axial slices of a **colour volume**, laid out in rows from inferior to superior.
+_Avoid_: mosaic, lightbox, grid (which means an image's voxel layout)
